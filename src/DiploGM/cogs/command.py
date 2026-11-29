@@ -397,7 +397,7 @@ class CommandCog(commands.Cog):
                     if province.unit else 'None')
         out = f"Type: {province.type.name}\n" + \
             f"{coast_info}" + \
-            f"Owner: {province.get_owner_name()}\n" + \
+            f"Owner: {province.get_owner_name() if province.type != ProvinceType.SEA else 'None'}\n" + \
             f"Unit: {unit_text}\n" + \
             f"Center: {province.has_supply_center}\n" + \
             f"Core: {province.core_data.core.name if province.core_data.core else 'None'}\n" + \

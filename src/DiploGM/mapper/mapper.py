@@ -69,7 +69,7 @@ class Mapper:
 
         # different colors
         self.replacements: dict | None = self.board_svg_data.get("color replacements")
-        matched_color_modes = set(map_modes) & set(self.board_svg_data.get("color_options", []))
+        matched_color_modes = set(map_modes) & (set(self.board_svg_data.get("color_options", [])) | {"random"})
         self.color_mode: str | None = matched_color_modes.pop() if matched_color_modes else None
         self.load_colors("invert" in map_modes)
         if self.color_mode is not None:

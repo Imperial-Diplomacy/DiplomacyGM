@@ -9,7 +9,6 @@ from discord import Guild
 from DiploGM import config, perms
 from DiploGM.config import ChannelName, CHANNEL_DEFAULTS
 from DiploGM.db.database import get_connection
-from DiploGM.errors import NoGameError
 
 from DiploGM.models.board import Board
 from DiploGM.models.order import Disband, Build
@@ -36,11 +35,88 @@ from DiploGM.utils.send_message import ErrorMessage, send_error
 logger = logging.getLogger(__name__)
 manager = Manager()
 
+def missing_order_count(board: Board) -> int:
+    """Returns the number of missing or incorrect orders for the board."""
+    if board.turn.is_moves():
+        return sum(unit.order is None for unit in board.units)
+
+    if board.turn.is_retreats():
+        return sum(
+            unit == unit.province.dislodged_unit
+            and bool(unit.retreat_options)
+            and unit.order is None
+            for unit in board.units
+        )
+
+    if board.turn.is_builds():
+        missing = 0
+        for player in board.get_players():
+            count = len(player.centers) - len(player.units)
+            current = player.waived_orders
+            for order in player.build_orders:
+                if isinstance(order, Disband):
+                    current -= 1
+                elif isinstance(order, Build):
+                    current += 1
+            missing += abs(current - count)
+        return missing
+    return 0
+
 def lock_orders(request: CommandRequest, lock: bool = True) -> tuple[bool, str | None]:
     """Sets board flag to prevent new order submissions"""
     board = manager.get_board(request.guild.id)
     board.orders_enabled = not lock
     return True, None
+
+async def _upload_maps(
+    request: CommandRequest,
+    args: dict,
+    board: Board,
+    is_orders: bool,
+    maps_channel_id: str | None,
+    map_modes: list[str],
+) -> None:
+    file, file_name = manager.draw_map_for_board(board, draw_moves=is_orders, map_modes=map_modes)
+    old_turn = board.turn if is_orders else board.turn.get_previous_turn()
+    title = (
+        f"{board.data.get('game_name')} — " if board.data.get("game_name") else ""
+    ) + f"{old_turn}"
+
+    if maps_channel_id is not None:
+        map_channel = request.guild.get_channel(int(maps_channel_id))
+        if not isinstance(map_channel, discord.TextChannel):
+            await send_error(request.channel, ErrorMessage.INVALID_MAPS_CHANNEL)
+            map_channel = None
+    else:
+        map_channel = None
+
+    image_file: bytes | None = None
+    image_file_name: str | None = None
+    needs_png = args["return_svg"] or (args["full"] and map_channel is not None)
+    if needs_png:
+        image_file, image_file_name = await svg_to_png(
+            file, file_name, board.data["svg config"], pacific_mode="pacific" in map_modes
+        )
+    await send_message_and_file(
+        channel=request.channel,
+        title=f"{title} {'Orders' if is_orders else 'Results'} Map",
+        message=f"Test adjudication{' results' if not is_orders else ''}"
+        if args["test"]
+        else "",
+        file=image_file if args["return_svg"] else file,
+        file_name=image_file_name if args["return_svg"] else file_name,
+    )
+    if args["full"] and map_channel is not None:
+        map_message = await send_message_and_file(
+            channel=map_channel,
+            title=f"{title} {'Orders' if is_orders else 'Results'} Map",
+            file=image_file,
+            file_name=image_file_name,
+        )
+        try:
+            await map_message.publish()
+        except discord.Forbidden:
+            pass
 
 async def _post_orders(request: CommandRequest, board: Board) -> tuple[bool, str]:
     try:
@@ -75,7 +151,6 @@ async def _post_orders(request: CommandRequest, board: Board) -> tuple[bool, str
         title=f"Sent Orders to {log.jump_url}",
     )
     return True, log.jump_url
-
 
 async def _ping_phase_change(guild: Guild, board: Board, log_url: str | None) -> None:
     curr_board = manager.get_board(guild.id)
@@ -128,7 +203,6 @@ async def _ping_phase_change(guild: Guild, board: Board, log_url: str | None) ->
             message=message,
         )
 
-
 async def _update_deadline(request: CommandRequest) -> None:
     board = manager.get_board(request.guild.id)
     if not (timestamp := board.data.get("deadline")):
@@ -150,7 +224,6 @@ async def _update_deadline(request: CommandRequest) -> None:
         message=f"Updated deadline to <t:{board.data['deadline']}:f>.",
     )
 
-
 async def publish_orders(request: CommandRequest, *args) -> tuple[bool, str | None]:
     """Publishes orders to the orders log channel, uploads the map to the archive,
     and informs players about the phase change."""
@@ -171,89 +244,108 @@ async def publish_orders(request: CommandRequest, *args) -> tuple[bool, str | No
         _ = asyncio.create_task(upload_map_to_archive(request.channel, request.guild.id, board, file))
 
     if board.data.get("deadline"):
-        _ = asyncio.create_task(_update_deadline(request))
+        await _update_deadline(request)
         if manager.get_ctx_parameter(request.guild.id, "post_deadlines") == "true":
             await post_deadline(request)
     return True, None
 
+async def publish_fow_moves(command_request: CommandRequest):
+    """Publishes Fog of War maps to each player's orders channel"""
+    board = manager.get_board(command_request.guild.id)
+    prev_turn = board.turn.get_previous_turn()
+    for channel in command_request.guild.text_channels:
+        if not config.is_player_category(channel.category):
+            continue
+        if not (player := perms.get_player_by_channel(board, channel)):
+            continue
+        if (len(player.units) + len(player.centers) == 0) or not player.is_active:
+            continue
 
-def missing_order_count(board: Board) -> int:
-    """Returns the number of missing or incorrect orders for the board."""
-    if board.turn.is_moves():
-        return sum(unit.order is None for unit in board.units)
-
-    if board.turn.is_retreats():
-        return sum(
-            unit == unit.province.dislodged_unit
-            and bool(unit.retreat_options)
-            and unit.order is None
-            for unit in board.units
+        file, file_name = manager.draw_map(
+            server_id=command_request.guild.id,
+            draw_moves=True,
+            turn=prev_turn,
+            fow_player=player,
         )
-
-    if board.turn.is_builds():
-        missing = 0
-        for player in board.get_players():
-            count = len(player.centers) - len(player.units)
-            current = player.waived_orders
-            for order in player.build_orders:
-                if isinstance(order, Disband):
-                    current -= 1
-                elif isinstance(order, Build):
-                    current += 1
-            missing += abs(current - count)
-        return missing
-    return 0
-
-
-async def _upload_maps(
-    request: CommandRequest,
-    args: dict,
-    board: Board,
-    is_orders: bool,
-    maps_channel_id: str | None,
-    map_modes: list[str],
-) -> None:
-    file, file_name = manager.draw_map_for_board(board, draw_moves=is_orders, map_modes=map_modes)
-    old_turn = board.turn if is_orders else board.turn.get_previous_turn()
-    title = (
-        f"{board.data.get('game_name')} — " if board.data.get("game_name") else ""
-    ) + f"{old_turn}"
-
-    if maps_channel_id is not None:
-        map_channel = request.guild.get_channel(int(maps_channel_id))
-        if not isinstance(map_channel, discord.TextChannel):
-            await send_error(request.channel, ErrorMessage.INVALID_MAPS_CHANNEL)
-            map_channel = None
-    else:
-        map_channel = None
-
-    image_file: bytes | None = None
-    image_file_name: str | None = None
-    needs_png = args["return_svg"] or (args["full"] and map_channel is not None)
-    if needs_png:
-        image_file, image_file_name = await svg_to_png(
-            file, file_name, board.data["svg config"], pacific_mode="pacific" in map_modes
+        file, file_name = await svg_to_png(file, file_name, board.data["svg config"])
+        await send_message_and_file(
+            channel=channel,
+            title=f"{prev_turn} Orders Map",
+            message=f"Here is the {prev_turn} orders map for {player.name}",
+            file=file,
+            file_name=file_name,
+            file_in_embed=False,
         )
+        await asyncio.sleep(0)
+
+        file, file_name = manager.draw_map(
+            server_id=command_request.guild.id,
+            draw_moves=False,
+            turn=board.turn,
+            fow_player=player,
+        )
+        file, file_name = await svg_to_png(file, file_name, board.data["svg config"])
+        await send_message_and_file(
+            channel=channel,
+            title=f"{prev_turn} Results Map",
+            message=f"Here is the {prev_turn} results map for {player.name}",
+            file=file,
+            file_name=file_name,
+            file_in_embed=False,
+        )
+        await asyncio.sleep(0)
+
+    await send_message_and_file(
+        channel=command_request.channel,
+        title="Published maps to order channels",
+    )
+
+async def publish_fow_order_logs(request: CommandRequest):
+    """Publishes Fog of War order logs to each player's orders channel"""
+    board = manager.get_board(request.guild.id)
+    old_board = manager.get_previous_board(request.guild.id)
+    if old_board is None:
+        await send_error(request.channel, ErrorMessage.NO_PREVIOUS_BOARD)
+        return
+    tags = ViewOrdersTags(
+        subset=OrdersSubsetOption.FULL,
+        forced=ForcedDisbandOption.MARK_FORCED,
+        blind=False,
+        open_cores=False,
+        explain=False,
+    )
+
+    for channel in request.guild.text_channels:
+        if not config.is_player_category(channel.category):
+            continue
+        if not (player := perms.get_player_by_channel(board, channel)):
+            continue
+        if (len(player.units) + len(player.centers) == 0) or not player.is_active:
+            continue
+
+        prev_player = old_board.get_player(player.name)
+        if not prev_player:
+            continue
+        message = get_orders(
+            board=old_board,
+            player_restriction=None,
+            tags=tags,
+            fields=False,
+            fow_restriction=prev_player,
+        )
+        if not isinstance(message, str) or not message:
+            continue
+        title = f"{old_board.turn} Order Log"
+        for cur_player in old_board.players:
+            role = find_discord_role(cur_player, request.guild.roles)
+            replace = role.mention if role is not None else cur_player.name
+            message = message.replace(f"@{cur_player.name}", replace)
+        await send_message_and_file(channel=channel, title=title, message=message)
+
     await send_message_and_file(
         channel=request.channel,
-        title=f"{title} {'Orders' if is_orders else 'Results'} Map",
-        message=f"Test adjudication{' results' if not is_orders else ''}"
-        if args["test"]
-        else "",
-        file=image_file if args["return_svg"] else file,
-        file_name=image_file_name if args["return_svg"] else file_name,
+        title="Published order logs to order channels",
     )
-    if args["full"] and map_channel is not None:
-        map_message = await send_message_and_file(
-            channel=map_channel,
-            title=f"{title} {'Orders' if is_orders else 'Results'} Map",
-            file=image_file,
-            file_name=image_file_name,
-        )
-        try:
-            await map_message.publish()
-        except discord.Forbidden:
-            pass
 
 async def adjudicate(request: CommandRequest, args: dict) -> tuple[bool, str | None]:
     """Adjudicates the game, and publishes the orders and results maps."""
@@ -320,8 +412,8 @@ async def adjudicate(request: CommandRequest, args: dict) -> tuple[bool, str | N
         if not success and response:
             await send_error(request.channel, response)
         lock_orders(request, lock=False)
-#        if board.data.get("fow", "disabled") == "enabled" and (fow_cog := ctx.bot.get_cog("FogOfWarCog")) is not None: TODO
-#            await fow_cog.publish_fow_order_logs(ctx)
-#            await fow_cog.publish_fow_moves(ctx)
+        if board.data.get("fow", "disabled") == "enabled":
+            await publish_fow_order_logs(request)
+            await publish_fow_moves(request)
 
     return True, None

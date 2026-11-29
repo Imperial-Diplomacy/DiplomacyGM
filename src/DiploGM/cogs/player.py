@@ -124,6 +124,7 @@ class PlayerCog(commands.Cog):
         else:
             database.save_order_for_units(board, message["units"])
         log_command(logger, ctx, message=message["message"])
+        message.pop("units", None)
         await send_message_and_file(channel=ctx.channel, **message)
 
     @commands.command(brief="Clears all players orders.")
