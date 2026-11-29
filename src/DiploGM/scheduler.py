@@ -1,3 +1,5 @@
+"""The Scheduler stores Tasks and executes them at the specified time.
+This is a persistent singleton class that starts up with the bot."""
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
@@ -27,7 +29,7 @@ from DiploGM.utils.send_message import ErrorMessage
 
 if TYPE_CHECKING:
     from DiploGM.bot import DiploGM
-    from DiploGM.utils.request import Request
+    from DiploGM.utils.command_request import CommandRequest
     from discord.types.member import UserWithMember
     from discord.types.message import Message as MessagePayload
     from discord.types.snowflake import SnowflakeList
@@ -84,6 +86,7 @@ class Scheduler(metaclass=SingletonMeta):
             raise e
 
     def start(self, bot: DiploGM) -> None:
+        """Called from the Bot to start processing tasks"""
         self.bot = bot
         if not self.process_scheduled_tasks.is_running():
             self.process_scheduled_tasks.start()
@@ -102,7 +105,7 @@ class Scheduler(metaclass=SingletonMeta):
             json.dump(task_dict, f)
 
     async def schedule(self,
-                       request: Request,
+                       request: CommandRequest,
                        timestamp: str,
                        command_name: str,
                        arguments: str = "") -> tuple[bool, str | None]:
@@ -154,11 +157,11 @@ class Scheduler(metaclass=SingletonMeta):
 
         task_id = uuid.uuid4().hex[:8]
         self.scheduled_tasks[task_id] = scheduled_task
-        await self.save_scheduled_tasks()
+        self.save_scheduled_tasks()
         return True, task_id
 
     async def schedule_repeating(self,
-                                 request: Request,
+                                 request: CommandRequest,
                                  time_delta: str,
                                  command_name: str,
                                  arguments: str = "") -> tuple[bool, str | None]:
@@ -195,7 +198,7 @@ class Scheduler(metaclass=SingletonMeta):
         )
         return True, task_id
 
-    async def unschedule(self, request: Request, task_id: str):
+    async def unschedule(self, request: CommandRequest, task_id: str):
         """Removes a task from the schedule."""
         task_id = task_id.strip()
 
@@ -207,7 +210,7 @@ class Scheduler(metaclass=SingletonMeta):
             ]
             for cur_task_id in ids:
                 del self.scheduled_tasks[cur_task_id]
-                await self.save_scheduled_tasks()
+                self.save_scheduled_tasks()
 
             try:
                 board = manager.get_board(request.guild.id)
@@ -231,7 +234,7 @@ class Scheduler(metaclass=SingletonMeta):
             if task.guild_id != request.guild.id:
                 raise KeyError
             del self.scheduled_tasks[task_id]
-            await self.save_scheduled_tasks()
+            self.save_scheduled_tasks()
             await send_message_and_file(
                 channel=request.channel,
                 message=f"Deleted scheduled task: {task.command} for {int(task.execute_at.timestamp())}",
@@ -254,7 +257,7 @@ class Scheduler(metaclass=SingletonMeta):
         except NoGameError:
             pass
 
-    async def view_schedule(self, request: Request) -> dict[str, Task]:
+    def view_schedule(self, request: CommandRequest) -> dict[str, Task]:
         """Returns a Dict of all tasks and task IDs for the server."""
         return {
             id: task
@@ -262,7 +265,7 @@ class Scheduler(metaclass=SingletonMeta):
             if task.guild_id == request.guild.id
         }
 
-    async def adjust_repeated_tasks(self, board: Board, delayed_deadline: datetime.timedelta):
+    def adjust_repeated_tasks(self, board: Board, delayed_deadline: datetime.timedelta):
         """Adjusts all repeated tasks for a board to the new deadline.
 
         Args:
@@ -275,9 +278,9 @@ class Scheduler(metaclass=SingletonMeta):
             if task_id not in self.scheduled_tasks:
                 continue
             self.scheduled_tasks[task_id].execute_at += delayed_deadline
-        await self.save_scheduled_tasks()
+        self.save_scheduled_tasks()
 
-    async def refresh_repeated_tasks(self, request: Request) -> tuple[bool, str | None]:
+    async def refresh_repeated_tasks(self, request: CommandRequest) -> tuple[bool, str | None]:
         """Schedules all stored repeated tasks from a given server.
         Primarily used to refresh tasks after an adjudication."""
         board = manager.get_board(request.guild.id)
@@ -299,14 +302,14 @@ class Scheduler(metaclass=SingletonMeta):
                 logger.warning("Failed to schedule task")
                 continue
             self.scheduled_tasks[task_id] = self.scheduled_tasks.pop(new_task_id)
-            await self.save_scheduled_tasks()
+            self.save_scheduled_tasks()
         return True, None
 
     async def _process_task(self, task_id: str, task: Task, now: datetime.datetime):
         channel = self.bot.get_channel(task.channel_id)
         if not channel or not isinstance(channel, TextChannel):
             del self.scheduled_tasks[task_id]
-            await self.save_scheduled_tasks()
+            self.save_scheduled_tasks()
             return
 
         # skip over stale tasks, suspected change of state not worthy of continuing automatic behaviour
@@ -327,7 +330,7 @@ class Scheduler(metaclass=SingletonMeta):
                 embed_colour=ERROR_COLOUR,
             )
             del self.scheduled_tasks[task_id]
-            await self.save_scheduled_tasks()
+            self.save_scheduled_tasks()
             return
 
         user = self.bot.get_user(task.invoking_user_id)
@@ -338,7 +341,7 @@ class Scheduler(metaclass=SingletonMeta):
                 embed_colour=ERROR_COLOUR,
             )
             del self.scheduled_tasks[task_id]
-            await self.save_scheduled_tasks()
+            self.save_scheduled_tasks()
             return
 
         out = (
@@ -376,14 +379,15 @@ class Scheduler(metaclass=SingletonMeta):
 
         # delete task immediately to prevent long tasks carrying over to new loops
         del self.scheduled_tasks[task_id]
-        await self.save_scheduled_tasks()
+        self.save_scheduled_tasks()
         try:
             log_command_no_ctx(
                 logger,
                 task.full_command,
                 channel,
                 user.name,
-                f"Executing command scheduled by '{task.invoking_user_name}' at <t:{int(task.created_at.timestamp())}:f>",
+                f"Executing command scheduled by '{task.invoking_user_name}' " + \
+                    f"at <t:{int(task.created_at.timestamp())}:f>",
             )
             await self.bot.process_commands(message)
         except Exception as e:
@@ -438,7 +442,8 @@ class Scheduler(metaclass=SingletonMeta):
     async def before_process_scheduled_tasks(self):
         await self.bot.wait_until_ready()
 
-    async def save_scheduled_tasks(self):
+    def save_scheduled_tasks(self):
+        """Writes all scheduled tasks to a file. Should be done whenever there's a change in tasks."""
         logger.info("Saving %s stored scheduled tasks", len(self.scheduled_tasks))
         with open(self.scheduled_storage, "w", encoding="utf-8") as f:
             task_dict: dict[str, dict] = {}

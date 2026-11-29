@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from discord import Guild, Member, TextChannel, User
 
 @dataclass
-class Request:
+class CommandRequest:
     """Class for storing information about a request"""
     guild: Guild
     channel: TextChannel

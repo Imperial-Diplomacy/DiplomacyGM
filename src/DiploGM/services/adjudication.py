@@ -9,6 +9,7 @@ from discord import Guild
 from DiploGM import config, perms
 from DiploGM.config import ChannelName, CHANNEL_DEFAULTS
 from DiploGM.db.database import get_connection
+from DiploGM.errors import NoGameError
 
 from DiploGM.models.board import Board
 from DiploGM.models.order import Disband, Build
@@ -28,26 +29,20 @@ from DiploGM.utils import (
 )
 from DiploGM.utils.channels import get_guild_channel
 from DiploGM.utils.image import svg_to_png
-from DiploGM.utils.request import Request
+from DiploGM.utils.command_request import CommandRequest
 from DiploGM.utils.sanitise import find_discord_role
 from DiploGM.utils.send_message import ErrorMessage, send_error
 
 logger = logging.getLogger(__name__)
 manager = Manager()
 
-def _guild_not_found(request: Request) -> str:
-    logger.error("Server with ID %s not found", request.guild.id)
-    return f"Server with ID {request.guild.id} not found"
-
-
-def lock_orders(request: Request, lock: bool = True) -> tuple[bool, str | None]:
+def lock_orders(request: CommandRequest, lock: bool = True) -> tuple[bool, str | None]:
     """Sets board flag to prevent new order submissions"""
     board = manager.get_board(request.guild.id)
     board.orders_enabled = not lock
     return True, None
 
-
-async def _post_orders(request: Request, board: Board) -> tuple[bool, str]:
+async def _post_orders(request: CommandRequest, board: Board) -> tuple[bool, str]:
     try:
         tags = ViewOrdersTags(
             subset=OrdersSubsetOption.FULL,
@@ -92,7 +87,8 @@ async def _ping_phase_change(guild: Guild, board: Board, log_url: str | None) ->
             units_to_retreat = sorted([str(u) for u in player.units if len(u.retreat_options or []) > 0])
             if len(units_to_retreat) > 0:
                 extra_info[player.name] = "**Units to retreat**:\n" + "\n".join(units_to_retreat)
-    elif curr_board.turn.is_builds() and (old_board := manager.get_previous_board(board.board_id)) is not None:
+    elif curr_board.turn.is_builds():
+        old_board = manager.get_board_from_db(board.board_id, board.turn.get_previous_turn().get_previous_turn())
         for player in curr_board.get_players():
             old_player = old_board.get_player(player.name)
             if not old_player:
@@ -107,32 +103,33 @@ async def _ping_phase_change(guild: Guild, board: Board, log_url: str | None) ->
                 centers_lost = sorted([str(c) for c in centers_lost])
                 extra_info[player.name] += "\n**Centers lost**:\n" + "\n".join(centers_lost)
 
-    for c in [cat for cat in guild.categories if config.is_player_category(cat)]:
-        for ch in c.text_channels:
-            player = perms.get_player_by_channel(board, ch)
-            if not player or (len(player.units) + len(player.centers) == 0):
-                continue
+    for ch in guild.text_channels:
+        if not config.is_player_category(ch.category):
+            continue
+        player = perms.get_player_by_channel(board, ch)
+        if not player or (len(player.units) + len(player.centers) == 0):
+            continue
 
-            message = "The game has adjudicated!\n"
-            if ping_players:
-                role = find_discord_role(player, guild.roles)
-                message = f"Hey **{role.mention if role else player.name}**, {message}"
-            await ch.send(message)
+        message = "The game has adjudicated!\n"
+        if ping_players:
+            role = find_discord_role(player, guild.roles)
+            message = f"Hey **{role.mention if role else player.name}**, {message}"
+        await ch.send(message)
 
-            message = (
-                (f"**Order Log:** {log_url}\n" if log_url else "")
-                + f"**From:** {board.turn}\n"
-                + f"**To:** {curr_board.turn}\n"
-                + extra_info.get(player.name, "")
-            )
-            await send_message_and_file(
-                channel=ch,
-                title="Adjudication Information",
-                message=message,
-            )
+        message = (
+            (f"**Order Log:** {log_url}\n" if log_url else "")
+            + f"**From:** {board.turn}\n"
+            + f"**To:** {curr_board.turn}\n"
+            + extra_info.get(player.name, "")
+        )
+        await send_message_and_file(
+            channel=ch,
+            title="Adjudication Information",
+            message=message,
+        )
 
 
-async def _update_deadline(request: Request) -> None:
+async def _update_deadline(request: CommandRequest) -> None:
     board = manager.get_board(request.guild.id)
     if not (timestamp := board.data.get("deadline")):
         return
@@ -154,7 +151,7 @@ async def _update_deadline(request: Request) -> None:
     )
 
 
-async def publish_orders(request: Request, *args) -> tuple[bool, str | None]:
+async def publish_orders(request: CommandRequest, *args) -> tuple[bool, str | None]:
     """Publishes orders to the orders log channel, uploads the map to the archive,
     and informs players about the phase change."""
     arguments = [arg.lower() for arg in args]
@@ -180,23 +177,21 @@ async def publish_orders(request: Request, *args) -> tuple[bool, str | None]:
     return True, None
 
 
-async def _is_missing_orders(board: Board) -> bool:
+def missing_order_count(board: Board) -> int:
+    """Returns the number of missing or incorrect orders for the board."""
     if board.turn.is_moves():
-        for unit in board.units:
-            if unit.order is None:
-                return True
+        return sum(unit.order is None for unit in board.units)
 
     if board.turn.is_retreats():
-        for unit in board.units:
-            if (
-                unit.province.dislodged_unit == unit
-                and unit.retreat_options
-                and len(unit.retreat_options) > 0
-                and unit.order is None
-            ):
-                return True
+        return sum(
+            unit == unit.province.dislodged_unit
+            and bool(unit.retreat_options)
+            and unit.order is None
+            for unit in board.units
+        )
 
     if board.turn.is_builds():
+        missing = 0
         for player in board.get_players():
             count = len(player.centers) - len(player.units)
             current = player.waived_orders
@@ -205,14 +200,13 @@ async def _is_missing_orders(board: Board) -> bool:
                     current -= 1
                 elif isinstance(order, Build):
                     current += 1
-
-            if current != count:
-                return True
-    return False
+            missing += abs(current - count)
+        return missing
+    return 0
 
 
 async def _upload_maps(
-    request: Request,
+    request: CommandRequest,
     args: dict,
     board: Board,
     is_orders: bool,
@@ -261,11 +255,11 @@ async def _upload_maps(
         except discord.Forbidden:
             pass
 
-async def adjudicate(request: Request, args: dict) -> tuple[bool, str | None]:
+async def adjudicate(request: CommandRequest, args: dict) -> tuple[bool, str | None]:
     """Adjudicates the game, and publishes the orders and results maps."""
 
     board = manager.get_board(request.guild.id)
-    if not args["force"] and not args["test"] and await _is_missing_orders(board):
+    if not args["force"] and not args["test"] and missing_order_count(board) > 0:
         return False, "Missing Orders" # TODO: Probably should be an Enum
 
     if args["full"]:
@@ -287,11 +281,11 @@ async def adjudicate(request: Request, args: dict) -> tuple[bool, str | None]:
         f"{board.data.get('game_name')} — " if board.data.get("game_name") else ""
     ) + f"{old_turn}"
 
+    map_channels = {}
     if args["full"]:
         map_channels = dict(manager.ctx_parameters.get(request.guild.id, {}).get("maps_channel", {}))
-    else:
-        map_channels = {}
-    default_maps_channel = discord.utils.get(request.guild.text_channels, name=CHANNEL_DEFAULTS[ChannelName.MAPS_CHANNEL])
+    default_maps_channel = discord.utils.get(request.guild.text_channels,
+                                             name=CHANNEL_DEFAULTS[ChannelName.MAPS_CHANNEL])
     if default_maps_channel and default_maps_channel not in map_channels:
         map_channels[str(default_maps_channel.id)] = "standard"
     if args.get("map_modes") is not None and default_maps_channel:

@@ -10,7 +10,7 @@ from DiploGM import perms
 from DiploGM.scheduler import Task
 from DiploGM.utils import send_message_and_file
 from DiploGM.manager import Manager
-from DiploGM.utils.request import Request
+from DiploGM.utils.command_request import CommandRequest
 from DiploGM.utils.send_message import send_error
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ class ScheduleCog(commands.Cog):
                 params = line.split(maxsplit=2)
                 await self.schedule(ctx, params[0], params[1], content=params[2] if len(params) > 2 else "")
             return
-        request = Request(ctx.guild, ctx.channel, ctx.author)
+        request = CommandRequest(ctx.guild, ctx.channel, ctx.author)
         success, message = await self.bot.scheduler.schedule(request, timestamp, command_name, content)
         if not success and message:
             await send_error(ctx.channel, message)
@@ -108,7 +108,7 @@ class ScheduleCog(commands.Cog):
                 await self.schedule_repeating(ctx, params[0], params[1], content=params[2] if len(params) > 2 else "")
             return
 
-        request = Request(ctx.guild, ctx.channel, ctx.author)
+        request = CommandRequest(ctx.guild, ctx.channel, ctx.author)
         success, message = await self.bot.scheduler.schedule_repeating(request, time_delta, command_name, content)
         if not success and message:
             await send_error(ctx.channel, message)
@@ -146,7 +146,7 @@ class ScheduleCog(commands.Cog):
         """
 
         assert ctx.guild is not None and isinstance(ctx.channel, TextChannel)
-        request = Request(ctx.guild, ctx.channel, ctx.author)
+        request = CommandRequest(ctx.guild, ctx.channel, ctx.author)
         await self.bot.scheduler.unschedule(request, task_id)
 
     @commands.command(
@@ -176,8 +176,8 @@ class ScheduleCog(commands.Cog):
         """
 
         assert ctx.guild is not None and isinstance(ctx.channel, TextChannel)
-        request = Request(ctx.guild, ctx.channel, ctx.author)
-        guild_tasks: dict[str, Task] = await self.bot.scheduler.view_schedule(request)
+        request = CommandRequest(ctx.guild, ctx.channel, ctx.author)
+        guild_tasks: dict[str, Task] = self.bot.scheduler.view_schedule(request)
 
         guild_tasks = dict(
             sorted(guild_tasks.items(), key=lambda pair: pair[1].execute_at)

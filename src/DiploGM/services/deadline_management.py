@@ -3,7 +3,7 @@
 import logging
 import re
 from time import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from dateparser import parse
 
 from discord import Member, Role
@@ -19,14 +19,23 @@ from DiploGM.models.player import Player
 from DiploGM.manager import Manager
 from DiploGM.scheduler import Scheduler
 from DiploGM.utils.channels import get_guild_channel
-from DiploGM.utils.request import Request
+from DiploGM.utils.command_request import CommandRequest
 from DiploGM.utils.sanitise import find_discord_role
 from DiploGM.utils.send_message import ErrorMessage
 
 logger = logging.getLogger(__name__)
 manager = Manager()
 
-async def set_deadline(request: Request, deadline: str) -> tuple[bool, str]:
+def _save_deadline(board: Board, deadline: int, time_delta: timedelta):
+    Scheduler().adjust_repeated_tasks(board, time_delta)
+    board.set_data("deadline", deadline)
+    get_connection().execute_arbitrary_sql(
+        "INSERT OR REPLACE INTO board_parameters (board_id, parameter_key, parameter_value) VALUES (?, ?, ?)",
+        (board.board_id, "deadline", deadline),
+    )
+
+def set_deadline(request: CommandRequest, deadline: str) -> tuple[bool, str]:
+    """Sets the next deadline to the specified timestamp. Can take in just the time or a Discord-formatted timestamp."""
     board = manager.get_board(request.guild.id)
     timestamp_match = re.search(r"(\d{10})", deadline)
     if timestamp_match is None:
@@ -35,16 +44,12 @@ async def set_deadline(request: Request, deadline: str) -> tuple[bool, str]:
     current_deadline = int(board.data.get("deadline", time()))
     time_delta = (datetime.fromtimestamp(new_deadline, tz=timezone.utc)
                 - datetime.fromtimestamp(current_deadline, tz=timezone.utc))
-    await Scheduler().adjust_repeated_tasks(board, time_delta)
-    board.set_data("deadline", new_deadline)
-    get_connection().execute_arbitrary_sql(
-        "INSERT OR REPLACE INTO board_parameters (board_id, parameter_key, parameter_value) VALUES (?, ?, ?)",
-        (board.board_id, "deadline", new_deadline),
-    )
+    _save_deadline(board, new_deadline, time_delta)
     logger.info("Set new deadline: %s", new_deadline)
     return True, f"Set new deadline: <t:{new_deadline}:R>."
 
-async def adjust_deadline(request: Request, deadline: str) -> tuple[bool, str]:
+def adjust_deadline(request: CommandRequest, deadline: str) -> tuple[bool, str]:
+    """Adjusts the deadline by the specified amount. Attempts to parse the text to a number."""
     board = manager.get_board(request.guild.id)
     current_deadline = int(board.data.get("deadline", time()))
     new_deadline = parse(deadline, settings={
@@ -56,17 +61,12 @@ async def adjust_deadline(request: Request, deadline: str) -> tuple[bool, str]:
 
     new_deadline = new_deadline.replace(tzinfo=timezone.utc)
     time_delta = new_deadline - datetime.fromtimestamp(current_deadline, tz=timezone.utc)
-    await Scheduler().adjust_repeated_tasks(board, time_delta)
-    board.set_data("deadline", int(new_deadline.timestamp()))
-    get_connection().execute_arbitrary_sql(
-        "INSERT OR REPLACE INTO board_parameters (board_id, parameter_key, parameter_value) VALUES (?, ?, ?)",
-        (board.board_id, "deadline", int(new_deadline.timestamp())),
-    )
+    _save_deadline(board, int(new_deadline.timestamp()), time_delta)
     logger.info("Adjusted deadline to %s", new_deadline)
     return True, f"Adjusted deadline to <t:{int(new_deadline.timestamp())}:f>."
 
-def cancel_deadline(request: Request) -> tuple[bool, str]:
-    """Manages the deadline for the current phase."""
+def cancel_deadline(request: CommandRequest) -> tuple[bool, str]:
+    """Deletes the deadline."""
     board = manager.get_board(request.guild.id)
     board.custom_data.pop("deadline", None)
     board.data.pop("deadline", None)
@@ -77,7 +77,7 @@ def cancel_deadline(request: Request) -> tuple[bool, str]:
     logger.info("Removed deadline")
     return True, "Successfully removed deadline."
 
-async def set_phase_length(request: Request, phase_strs: tuple[str, str, str]) -> tuple[bool, str]:
+def set_phase_length(request: CommandRequest, phase_strs: tuple[str, str, str]) -> tuple[bool, str]:
     """Sets the default phase length for movement, retreat, and adjustment phases."""
     board = manager.get_board(request.guild.id)
     phase_names = ["moves", "retreats", "builds"]
@@ -88,16 +88,14 @@ async def set_phase_length(request: Request, phase_strs: tuple[str, str, str]) -
     for phase_str in phase_strs:
         if phase_str.isnumeric():
             phase_lengths.append(60*60*int(phase_str))
-            continue
-        time_match = re.fullmatch(r"((\d+)h)?((\d+)m)?", phase_str)
-        if time_match:
+        elif (time_match := re.fullmatch(r"((\d+)h)?((\d+)m)?", phase_str)):
             hours = int(time_match.group(2)) if time_match.group(2) else 0
             minutes = int(time_match.group(4)) if time_match.group(4) else 0
             if hours == 0 and minutes == 0:
                 return False, "Please provide a nonzero phase length."
             phase_lengths.append(60 * 60 * hours + 60 * minutes)
-            continue
-        return False, f"Invalid phase length: {phase_str}."
+        else:
+            return False, f"Invalid phase length: {phase_str}."
 
     for phase_name, phase_length in zip(phase_names, phase_lengths):
         board.set_data(["phase_length", phase_name], phase_length)
@@ -154,13 +152,9 @@ def _ping_player_builds(board: Board, player: Player, user_str: str) -> str:
 
 def _ping_player_moves(board: Board, player: Player, user_str: str) -> str:
     missing = [
-        unit
-        for unit in player.units
+        unit for unit in player.units
         if unit.order is None
-        and (
-            board.turn.is_moves()
-            or (unit == unit.province.dislodged_unit and unit.retreat_options)
-        )
+        and board.turn.is_moves() or (unit == unit.province.dislodged_unit and unit.retreat_options)
     ]
     missing_dp = 0
     if board.data.get("dp", "False").lower() in ("true", "enabled"):
@@ -173,21 +167,17 @@ def _ping_player_moves(board: Board, player: Player, user_str: str) -> str:
     response = f"Hey **{user_str}**, "
 
     if missing:
-        response += (
-            f"you are missing moves for the following {len(missing)} {unit_text}:"
-        )
+        response += (f"you are missing moves for the following {len(missing)} {unit_text}:")
         for unit in sorted(missing, key=lambda _unit: _unit.province.name):
             response += f"\n{unit}"
     if missing_dp > 0:
         response += ("\nY" if missing else "y") + f"ou have {missing_dp} unspent DP."
     elif missing_dp < 0:
-        response += (
-            "\nY" if missing else "y"
-        ) + f"ou have spent {-missing_dp} too much DP."
+        response += ("\nY" if missing else "y") + f"ou have spent {-missing_dp} too much DP."
     return response
 
 
-async def ping_players(request: Request, timestamp: str | None = None, message: str = '') -> tuple[bool, str]:
+async def ping_players(request: CommandRequest, timestamp: str | None = None, message: str = '') -> tuple[bool, str]:
     """Pings all players with withstanding orders"""
 
     board = manager.get_board(request.guild.id)
@@ -257,7 +247,7 @@ async def ping_players(request: Request, timestamp: str | None = None, message: 
         message += f"\nFailed to find a player for the following:\n- {failed_players_str}"
     return True, message
 
-async def post_deadline(request: Request) -> tuple[bool, str | None]:
+async def post_deadline(request: CommandRequest) -> tuple[bool, str | None]:
     """Posts the current deadline to the deadlines channel."""
     board = manager.get_board(request.guild.id)
     if (deadline := board.data.get("deadline")) is None:

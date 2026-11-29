@@ -206,9 +206,9 @@ class GameManagementCog(commands.Cog):
         Note:
             Timestamp optional, will be formatted to "in XX hours" when displayed.
             If a deadline is set with .set_deadline, the timestamp will default to that time.
-            If a message is included, the players will be pinged with that instead of the standard informational message.
-            In the message, %p will be replaced with the ping, and if the message does not contain %p the ping will be prepended.
-            %F/%f/%D/%d/%T/%t/%R will be replaced with their respective timestamps, %F for full and %R for relative being most useful.
+            If a message is included, the players will be pinged with that instead of the standard message.
+            In the message, %p will be replaced with the ping.
+            %F/%f/%D/%d/%T/%t/%R will be replaced with timestamps, %F for full and %R for relative being most useful.
         """
         await deadline_management.ping_players(ctx)
 
