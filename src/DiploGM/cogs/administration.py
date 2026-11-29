@@ -39,8 +39,8 @@ class AdminCog(commands.Cog):
         bot: commands.Bot = ctx.bot
         guilds_with_games = manager.list_servers()
         content = remove_prefix(ctx)
-        content = re.sub(r"<@&[0-9]{16,20}>", r"{}", content)
-        roles = list(map(lambda role: role.name, ctx.message.role_mentions))
+        content = re.sub(r"<@&\d{16,20}>", r"{}", content)
+        roles = [role.name for role in ctx.message.role_mentions]
         message = ""
         for server in bot.guilds:
             if server is None:
@@ -192,7 +192,7 @@ class AdminCog(commands.Cog):
         # extract roles to be allocated based off of mentions
         # .bulk_allocate_role <@B1.4 Player> <@B1.4 GM Team> ...
         roles = ctx.message.role_mentions
-        role_names = list(map(lambda r: r.name, roles))
+        role_names = [r.name for r in roles]
 
         for role in roles.copy():
             if config.is_gm_role(role) or config.is_mod_role(role):

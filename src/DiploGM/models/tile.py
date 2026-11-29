@@ -184,7 +184,7 @@ class Tile:
             # find connected sets which are adjacent to tripoint and two provinces(so portugal is eliminated
             # from contention if MAO, Gascony, and Spain nc are the locations being tested)
             for candidate in connected_sets:
-                needed_neighbors = set([p1, p2, possible_tripoint])
+                needed_neighbors = {p1, p2, possible_tripoint}
 
                 for province in candidate:
                     needed_neighbors.difference_update(province.adjacencies.get_all())

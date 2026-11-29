@@ -3,7 +3,9 @@ Currently only works with Azure and isn't really meant for public use, but it co
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from pathlib import Path
 
 from typing import TYPE_CHECKING
 import boto3
@@ -54,15 +56,17 @@ async def upload_map_to_archive(
     if not draw_moves:
         turn = turn.get_previous_turn()
     turnstr = format(turn, "%y%s")
+
     key = None
-    with open("gamelist.tsv", "r", encoding="utf-8") as gamefile:
-        for server in gamefile:
-            server_info = server.strip().split("\t")
-            if str(server_id) == server_info[0]:
-                key = f"{server_info[1]}/{server_info[2]}/{turnstr}{'m' if draw_moves else 'r'}.png"
-                break
+    game_list = await asyncio.to_thread(Path("gamelist.tsv").read_text, encoding="utf-8")
+    for server in game_list.splitlines():
+        server_info = server.strip().split("\t")
+        if str(server_id) == server_info[0]:
+            key = f"{server_info[1]}/{server_info[2]}/{turnstr}{'m' if draw_moves else 'r'}.png"
+            break
     if key is None:
         return
+
     png_map, _ = await svg_to_png(game_map, key, board.data["svg config"])
     S3.put_object(
         Bucket=MAP_ARCHIVE_BUCKET_NAME,

@@ -13,6 +13,7 @@ def get_gm_channel(guild: discord.Guild) -> discord.TextChannel | None:
     return None
 
 def get_guild_channel(guild: discord.Guild, manager: Manager, channel_id: ChannelName) -> discord.TextChannel | None:
+    """Gets the channel associated with a specific identity."""
     custom_name = manager.get_ctx_parameter(guild.id, ["channel_names", channel_id.value])
     if not isinstance(custom_name, str):
         custom_name = CHANNEL_DEFAULTS[channel_id]
