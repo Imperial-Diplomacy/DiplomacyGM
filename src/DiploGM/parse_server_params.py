@@ -66,7 +66,7 @@ def _set_wave(_, keywords: list[str], __) -> tuple[str | None, str | None]:
     wave = " ".join(keywords)
     if wave.lower() == "none":
         wave = None
-    return f"wave", wave
+    return "wave", wave
 
 def _ping_phase_change(_, keywords: list[str], __) -> tuple[str | None, str | None]:
     keyword_set = {k.lower() for k in keywords}
@@ -76,7 +76,7 @@ def _ping_phase_change(_, keywords: list[str], __) -> tuple[str | None, str | No
         result = "false"
     else:
         raise ValueError("Invalid ping phase change value. Use 'enabled' or 'disabled'.")
-    return f"ping_phase_change", result
+    return "ping_phase_change", result
 
 def _post_deadlines(_, keywords: list[str], __) -> tuple[str | None, str | None]:
     keyword_set = {k.lower() for k in keywords}
@@ -86,7 +86,7 @@ def _post_deadlines(_, keywords: list[str], __) -> tuple[str | None, str | None]
         result = "false"
     else:
         raise ValueError("Invalid post deadlines value. Use 'enabled' or 'disabled'.")
-    return f"post_deadlines", result
+    return "post_deadlines", result
 
 function_list = {"maps channel": _set_maps_channel,
                  "wave": _set_wave,

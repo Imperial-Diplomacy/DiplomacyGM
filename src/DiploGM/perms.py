@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from DiploGM.models.board import Board
 
 manager = Manager()
-
+DEFAULT_DESCRIPTION = "run this command"
 
 def get_player_by_context(ctx: commands.Context) -> Player | None:
     """Gets the player associated with the command context, if it exists."""
@@ -25,15 +25,13 @@ def get_player_by_context(ctx: commands.Context) -> Player | None:
     if not isinstance(ctx.author, discord.Member):
         return None
 
-    player = manager.get_member_player_object(ctx.message.author)
+    context_player = manager.get_member_player_object(ctx.message.author)
     if player is not None:
-        return player
+        return context_player
 
     board = manager.get_board(ctx.guild.id)
     if board.data.get("fow", "disabled") == "enabled" or board.is_chaos():
-        return get_player_by_channel(
-            board, ctx.channel, ignore_category=board.is_chaos()
-        )
+        return get_player_by_channel(board, ctx.channel, ignore_category=board.is_chaos())
     return None
 
 
@@ -121,17 +119,15 @@ def require_player_by_context(ctx: commands.Context, description: str) -> Player
 # Player
 
 
-def player(description: str = "run this command"):
+def player(description: str = DEFAULT_DESCRIPTION):
     """Adds one extra argument, player in a player's channel, which is None if run by a GM in a GM channel"""
 
     def decorator(func: Callable[..., Awaitable[Any]]):
         @wraps(func)
-        async def wrapper(self, ctx: commands.Context, player: Player | None):
+        async def wrapper(self, ctx: commands.Context, _):
             # manager should live on bot or cog; here I assume cog
-            player = require_player_by_context(ctx, description)
-
             # Inject the resolved player into the *real* function call
-            return await func(self, ctx, player)
+            return await func(self, ctx, require_player_by_context(ctx, description))
 
         return wrapper
 
@@ -141,9 +137,7 @@ def player(description: str = "run this command"):
 # Moderator
 
 
-async def assert_mod_only(
-    ctx: commands.Context, description: str = "run this command"
-) -> bool:
+def assert_mod_only(ctx: commands.Context, description: str = DEFAULT_DESCRIPTION) -> bool:
     """Checks that the command invoker is a moderator on the Hub server and the current server.
     Raises a CommandPermissionError if not, otherwise returns True."""
     _hub = ctx.bot.get_guild(HUB_SERVER_ID)
@@ -171,7 +165,7 @@ async def assert_mod_only(
     return True
 
 
-def mod_only(description: str = "run this command"):
+def mod_only(description: str = DEFAULT_DESCRIPTION):
     """Checks that the command invoker is a moderator on the Hub server and the current server.
     Raises a CommandPermissionError if not, otherwise returns True."""
     return commands.check(lambda ctx: assert_mod_only(ctx, description))
@@ -192,7 +186,7 @@ def is_moderator(author: discord.Member | discord.User) -> bool:
 
 
 def assert_gm_only(
-    ctx: commands.Context, description: str = "run this command", non_gm_alt: str = ""
+    ctx: commands.Context, description: str = DEFAULT_DESCRIPTION, non_gm_alt: str = ""
 ):
     """Checks that the command invoker is a GM and the command is run in a GM channel.
     Raises a CommandPermissionError if not, otherwise returns True."""
@@ -206,7 +200,7 @@ def assert_gm_only(
     return True
 
 
-def gm_only(description: str = "run this command"):
+def gm_only(description: str = DEFAULT_DESCRIPTION):
     """Checks that the command invoker is a GM and the command is run in a GM channel.
     Raises a CommandPermissionError if not, otherwise returns True."""
     return commands.check(lambda ctx: assert_gm_only(ctx, description))
@@ -234,7 +228,7 @@ def is_gm(author: discord.Member | discord.User) -> bool:
 # Superuser
 
 
-def assert_superuser_only(ctx: commands.Context, description: str = "run this command"):
+def assert_superuser_only(ctx: commands.Context, description: str = DEFAULT_DESCRIPTION):
     """Checks that the command invoker is a superuser.
     Raises a CommandPermissionError if not, otherwise returns True."""
     if not is_superuser(ctx.message.author):
@@ -244,7 +238,7 @@ def assert_superuser_only(ctx: commands.Context, description: str = "run this co
     return True
 
 
-def superuser_only(description: str = "run this command"):
+def superuser_only(description: str = DEFAULT_DESCRIPTION):
     """Checks that the command invoker is a superuser.
     Raises a CommandPermissionError if not, otherwise returns True."""
     return commands.check(lambda ctx: assert_superuser_only(ctx, description))
@@ -256,7 +250,7 @@ def is_superuser(author: discord.Member | discord.User) -> bool:
 
 
 # Variant Developer
-def assert_variant_dev_only(ctx: commands.Context, description: str = "run this command"):
+def assert_variant_dev_only(ctx: commands.Context, description: str = DEFAULT_DESCRIPTION):
     """Checks that the command invoker is a variant developer.
     Raises a CommandPermissionError if not, otherwise returns True."""
     if not is_variant_dev(ctx.message.author) and not is_superuser(ctx.message.author):
@@ -266,7 +260,7 @@ def assert_variant_dev_only(ctx: commands.Context, description: str = "run this 
     return True
 
 
-def variant_dev_only(description: str = "run this command"):
+def variant_dev_only(description: str = DEFAULT_DESCRIPTION):
     """Checks that the command invoker is a variant developer.
     Raises a CommandPermissionError if not, otherwise returns True."""
     return commands.check(lambda ctx: assert_variant_dev_only(ctx, description))

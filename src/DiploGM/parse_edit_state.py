@@ -85,11 +85,6 @@ def _set_province_core(command: str, keywords: list[str], board: Board) -> None:
     else:
         province.core_data.half_core = player
 
-
-def _set_player_color(_, keywords: list[str], board: Board) -> None:
-    raise NotImplementedError("set_player_color has been moved to `.edit_game`.")
-
-
 def _set_province_owner(command: str, keywords: list[str], board: Board) -> None:
     province = board.get_province(keywords[0])
     if keywords[1].lower() == "impassable":
@@ -245,21 +240,15 @@ def _apocalypse(_, keywords: list[str], board: Board) -> None:
     delete_all = "all" in keywords
     unit_types = {type.name: type for type in board.unit_types.values()}
 
-    for unit_name in unit_types:
-        if delete_all or unit_name.lower() in keywords:
-            units = set(
-                filter(lambda u: u.unit_type == unit_types[unit_name], board.units)
-            )
-            board.units -= units
-            for player in board.players:
-                player.units -= units
+    if delete_all:
+        board.delete_all_units()
+    for unit in board.units:
+        if unit.unit_type.name in unit_types:
+            board.delete_unit(unit.province, unit.retreat_options is not None)
 
     if delete_all or "province" in keywords:
         for province in board.provinces:
-            province.owner = None
-
-        for player in board.players:
-            player.centers = set()
+            board.change_owner(province, None, True)
 
     if delete_all or "core" in keywords:
         for province in board.provinces:
@@ -280,7 +269,6 @@ function_list = {
     "set half core": _set_province_core,
     "set province owner": _set_province_owner,
     "set total owner": _set_province_owner,
-    "set player color": _set_player_color,
     "create unit": _create_unit,
     "create dislodged unit": _create_dislodged_unit,
     "delete unit": _delete_unit,

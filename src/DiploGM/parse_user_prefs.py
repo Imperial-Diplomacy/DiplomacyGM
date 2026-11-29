@@ -56,14 +56,14 @@ def _set_color_mode(
 
 
 def _set_pronouns(
-    _, keywords: list[str], board: Board | None
+    _, keywords: list[str], __
 ) -> tuple[str | None, str | None]:
     content = " ".join(keywords).lower()
     return "pronouns", content
 
 
 def _set_timezone(
-    _, keywords: list[str], board: Board | None
+    _, keywords: list[str], __
 ) -> tuple[str | None, str | None]:
     content = " ".join(keywords).upper()
     return "timezone", content

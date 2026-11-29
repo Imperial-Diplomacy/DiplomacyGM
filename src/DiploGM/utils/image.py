@@ -4,6 +4,8 @@ import asyncio
 import logging
 from io import BytesIO
 import os
+from pathlib import Path
+import shutil
 from subprocess import PIPE
 import numpy as np
 from PIL import Image
@@ -19,6 +21,28 @@ LIMIT = SIMULATRANEOUS_SVG_EXPORT_LIMIT
 if LIMIT is None:
     LIMIT = 4
 external_task_limit = asyncio.Semaphore(int(LIMIT))
+
+def get_inkscape_executable() -> str:
+    """Resolve Inkscape from PATH, an explicit override, or its standard Windows location."""
+    override = os.environ.get("INKSCAPE_EXECUTABLE")
+    executable = shutil.which(override or "inkscape")
+    if executable:
+        return executable
+
+    if os.name == "nt" and not override:
+        install_roots = (
+            os.environ.get("ProgramFiles", r"C:\Program Files"),
+            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+        )
+        for root in install_roots:
+            candidate = Path(root) / "Inkscape" / "bin" / "inkscape.exe"
+            if candidate.is_file():
+                return str(candidate)
+
+    raise FileNotFoundError(
+        "Inkscape executable not found. Add it to PATH or set INKSCAPE_EXECUTABLE."
+    )
+
 
 def rearrange_pacific_map(file: bytes, split_pixel_ratio, map_edge_pixel_ratio) -> bytes:
     img = Image.open(BytesIO(file))
@@ -60,7 +84,7 @@ async def svg_to_png(svg: bytes, file_name: str, svg_data: dict, pacific_mode: b
             os_env = os.environ.copy()
             os_env["SELF_CALL"] = "xxx"
             process = await asyncio.create_subprocess_exec(
-                "inkscape", 
+                get_inkscape_executable(),
                 "--pipe",
                 "--export-type=png",
                 f"--export-dpi={svg_data.get('dpi', 200)}",

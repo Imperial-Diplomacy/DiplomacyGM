@@ -164,7 +164,6 @@ def _set_player_color(
         raise ValueError(f"Unknown player: {player_name}")
     if len(new_color) != 6 or not all(c in string.hexdigits for c in new_color):
         raise ValueError(f"Unknown hexadecimal color: {new_color}")
-    # TODO: Move render color to board params
     board.set_data(["players", player.name, "custom_color"], new_color)
     key_name = f"players/{player.name}/custom_color"
     return key_name, new_color

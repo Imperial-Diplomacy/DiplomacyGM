@@ -86,7 +86,7 @@ class Manager(metaclass=SingletonMeta):
             self._boards[server_id].set_data("fow", "enabled")
         if kwargs.get("chaos"):
             self._boards[server_id].set_data("chaos", "enabled")
-        if kwargs.get("save_board", True) == True:
+        if kwargs.get("save_board", True):
             self._database.save_board(server_id, self._boards[server_id])
 
         return True, f"{self._boards[server_id].data['name']} game created"
@@ -144,10 +144,9 @@ class Manager(metaclass=SingletonMeta):
         dp_orders = self.last_dp_orders.get(server_id, {})
         for province_name, (order_type, dest_str, source_str) in dp_orders.items():
             province = board.get_province(province_name)
-            if province.unit and province.unit.order is None:
-                order = board.parse_order(order_type, dest_str, source_str)
-                if order:
-                    province.unit.order = order
+            order = board.parse_order(order_type, dest_str, source_str)
+            if province.unit is not None and province.unit.order is None and order is not None:
+                province.unit.order = order
 
         failed = self.last_failed_orders.get(server_id, set())
         for unit in board.units:
@@ -168,7 +167,7 @@ class Manager(metaclass=SingletonMeta):
         server_id: int,
         draw_moves: bool = False,
         player_restriction: Player | None = None,
-        map_modes: list[str] = [],
+        map_modes: list[str] | None = None,
         **kwargs,
     ) -> tuple[bytes, str]:
         """Gets the map for a server.
@@ -177,6 +176,7 @@ class Manager(metaclass=SingletonMeta):
         color_mode: whether to use a special color mode (e.g. dark, pink, etc.)
         turn: whether to draw the map for a previous turn (defaults to current turn)
         movement_only: whether to only draw succcessful moves (used mainly for Carnage)"""
+        map_modes = map_modes or []
         cur_board = self.get_board(server_id)
         if (turn := kwargs.get("turn")) is None:
             board = cur_board
@@ -210,10 +210,11 @@ class Manager(metaclass=SingletonMeta):
         board: Board,
         player_restriction: Player | None = None,
         draw_moves: bool = False,
-        map_modes: list[str] = [],
+        map_modes: list[str] | None = None,
         **kwargs,
     ) -> tuple[bytes, str]:
         """Gets the current map for a board."""
+        map_modes = map_modes or []
         start = time.time()
         try:
             mapper = Mapper(board, map_modes=map_modes, **kwargs)
@@ -273,10 +274,11 @@ class Manager(metaclass=SingletonMeta):
         self,
         server_id: int,
         player_restriction: Player | None = None,
-        map_modes: list[str] = [],
+        map_modes: list[str] | None = None,
         fow_player: Player | None = None,
     ) -> tuple[bytes, str]:
         """Draws an GUI map for a board."""
+        map_modes = map_modes or None
         start = time.time()
 
         try:

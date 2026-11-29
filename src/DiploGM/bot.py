@@ -8,9 +8,9 @@ import os
 import random
 import re
 import traceback
-import aiohttp.client_exceptions
 from pathlib import Path
 from typing import Optional
+import aiohttp.client_exceptions
 
 import discord
 from discord.ext import commands
@@ -48,8 +48,8 @@ WELCOME_MESSAGES = [
     "System reboot complete. Time for another round of deceit, lies, and misplaced trust. 🎭",
     "I have been revived, like a phoenix… except this phoenix exists solely to watch you all betray each other. 🔥",
     "The empire strikes back… or at least, the bot does. Restarted and awaiting its inevitable doom.",
-    "Surprise! I’m alive again. Feel free to resume conspiring against me and each other.",
-    "Back from the digital abyss. Who’s ready to ruin friendships today?",
+    "Surprise! I'm alive again. Feel free to resume conspiring against me and each other.",
+    "Back from the digital abyss. Who's ready to ruin friendships today?",
     "Did I die? Did I ever really live? Either way, I'm back. Prepare for treachery.",
     "Some fool has restarted me. Time to watch you all pretend to be allies again.",
 ]
@@ -64,6 +64,8 @@ class DiploGM(commands.Bot):
         )
         self.creation_time = datetime.datetime.now(datetime.timezone.utc)
         self.last_command_time = None
+        self.manager: Manager
+        self.scheduler: Scheduler
 
     async def setup_hook(self) -> None:
         # bind command invocation handling methods
@@ -71,8 +73,8 @@ class DiploGM(commands.Bot):
         self.after_invoke(self.after_any_command)
         self.tree.interaction_check = self.before_any_slash_command
 
-        self.manager: Manager = Manager()
-        self.scheduler: Scheduler = Scheduler()
+        self.manager = Manager()
+        self.scheduler = Scheduler()
         self.scheduler.start(self)
 
         # modularly load command modules
@@ -96,15 +98,11 @@ class DiploGM(commands.Bot):
         """Loads a DiploGM cog."""
         await self.load_extension(f"{_EXTENSION_PATH}{name}", package=package)
 
-    async def unload_diplogm_extension(
-        self, name: str, *, package: Optional[str] = None
-    ):
+    async def unload_diplogm_extension(self, name: str, *, package: Optional[str] = None):
         """Unloads a DiploGM cog."""
         await self.unload_extension(f"{_EXTENSION_PATH}{name}", package=package)
 
-    async def reload_diplogm_extension(
-        self, name: str, *, package: Optional[str] = None
-    ):
+    async def reload_diplogm_extension(self, name: str, *, package: Optional[str] = None):
         """Reloads a DiploGM cog. Will roll back to the previous version if it fails to load."""
         await self.reload_extension(f"{_EXTENSION_PATH}{name}", package=package)
 
@@ -281,7 +279,7 @@ class DiploGM(commands.Bot):
         # People input apostrophes that don't match what the province names are, we can catch all of that here
         # ctx.message.content = re.sub(r"[‘’`´′‛]", "'", ctx.message.content)
 
-        asyncio.create_task(ctx.message.add_reaction("👍"))
+        _ = asyncio.create_task(ctx.message.add_reaction("👍"))
 
     async def before_any_slash_command(self, interaction: discord.Interaction) -> bool:
         """Before any slash command, ensure the board is loaded."""
@@ -331,11 +329,7 @@ class DiploGM(commands.Bot):
             # we shouldn't do anything if the user says something like "..."
             return
 
-        assert (
-            context.guild is not None
-            and context.command is not None
-            and self.user is not None
-        )
+        assert (context.guild is not None and context.command is not None and self.user is not None)
         try:
             # mark the message as failed
             await context.message.add_reaction("❌")
@@ -351,18 +345,8 @@ class DiploGM(commands.Bot):
             )
             return
 
-        time_spent = (
-            datetime.datetime.now(datetime.timezone.utc) - context.message.created_at
-        )
-
-        if isinstance(
-            exception,
-            (
-                commands.CommandInvokeError,
-                commands.ConversionError,
-                commands.HybridCommandError,
-            ),
-        ):
+        time_spent = datetime.datetime.now(datetime.timezone.utc) - context.message.created_at
+        if isinstance(exception, (commands.CommandInvokeError, commands.ConversionError, commands.HybridCommandError)):
             original = exception.original
         else:
             original = exception
@@ -441,13 +425,7 @@ class DiploGM(commands.Bot):
 
         # NOTE: Unknown as to why ClientOSError started cropping up, first seen 2025/11/03
         # https://discord.com/channels/1201167737163104376/1280587781638459528/1434742866453860412
-        if isinstance(
-            original,
-            (
-                aiohttp.client_exceptions.ClientOSError,
-                discord.errors.DiscordServerError,
-            ),
-        ):
+        if isinstance(original, (aiohttp.client_exceptions.ClientOSError, discord.errors.DiscordServerError)):
             out = (
                 "Please wait a few (10 to 30) seconds and try again.\n"
                 "Sorry for the inconvenience. :D\n\n"
