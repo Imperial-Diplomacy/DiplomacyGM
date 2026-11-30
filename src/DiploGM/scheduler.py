@@ -146,6 +146,8 @@ class Scheduler(metaclass=SingletonMeta):
             role_mentions=role_mentions,
         )
 
+        if timestamp.isnumeric():
+            timestamp = f"<t:{timestamp}:F>"
         out = (
             f"Scheduled command: `{command_name}`\n"
             f"Arguments: {arguments}\n"
