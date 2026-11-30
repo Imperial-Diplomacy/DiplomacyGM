@@ -53,19 +53,30 @@ def get_player_by_channel(
     if (not ignore_category) and not is_player_category(channel.category):
         return None
 
-    if board.is_chaos() and name.endswith("-void"):
-        name = name[:-5]
+    if board.is_chaos():
+        name = name.removesuffix(config.PLAYER_VOID_CHANNEL_SUFFIX)
     else:
         if not name.endswith(config.PLAYER_CHANNEL_SUFFIX):
             return None
-
-        name = name[: -(len(config.PLAYER_CHANNEL_SUFFIX))]
+        name = name.removesuffix(config.PLAYER_CHANNEL_SUFFIX)
 
     try:
         return board.get_player(name)
     except ValueError:
         return None
 
+def get_all_order_channels(board: Board, guild: discord.Guild) -> dict[Player, discord.TextChannel | None]:
+    """Gets a dictionary of all order channels for a given board/server.
+    Values will be None if a channel is not found."""
+    channel_dict: dict[Player, discord.TextChannel | None] = {p: None for p in board.players if p.is_active}
+    suffix = config.PLAYER_VOID_CHANNEL_SUFFIX if board.is_chaos() else config.PLAYER_CHANNEL_SUFFIX
+    for channel in guild.text_channels:
+        if not is_player_category(channel.category) or not channel.name.endswith(suffix):
+            continue
+        channel_player = board.get_player(channel.name.removesuffix(suffix))
+        if channel_player and channel_player in channel_dict:
+            channel_dict[channel_player] = channel
+    return channel_dict
 
 def is_player_channel(player_role: Player, channel: Messageable) -> bool:
     """Checks to see if the given channel is the player's orders channel."""

@@ -1,6 +1,8 @@
 from __future__ import annotations
 import inspect
+import asyncio
 import logging
+from pathlib import Path
 import random
 from typing import TYPE_CHECKING
 from collections import defaultdict
@@ -71,11 +73,9 @@ class CommandCog(commands.Cog):
     @commands.command(name="version", hidden=True)
     async def version(self, ctx: commands.Context) -> None:
         """Outputs the version number of the bot, read from the first line of Changelog.md"""
-        with open("Changelog.md", "r", encoding="utf-8") as f:
+        with await asyncio.to_thread(Path("Changelog.md").open, encoding="utf-8") as f:
             version = f.readline()
-        await send_message_and_file(
-            channel=ctx.channel, message=f"DiploGM Version: {version}"
-        )
+            await send_message_and_file(channel=ctx.channel, message=f"DiploGM Version: {version}")
 
     @commands.command(name="rng", hidden=True)
     async def rng(self, ctx: commands.Context, upper: str = "1000000000") -> None:
@@ -89,9 +89,7 @@ class CommandCog(commands.Cog):
         out = f"Result: `{number}`\nRange: `0` to `{upper_int}`"
         await send_message_and_file(channel=ctx.channel, title=title, message=out)
 
-    def _generate_scoreboard(
-        self, board: Board, ctx: commands.Context, alphabetical: bool
-    ) -> str:
+    def _generate_scoreboard(self, board: Board, ctx: commands.Context, alphabetical: bool) -> str:
         assert ctx.guild is not None
         previous_year = board.turn.get_next_turn().get_next_turn().year - 2
         response = ""
@@ -101,25 +99,26 @@ class CommandCog(commands.Cog):
             else board.get_players_sorted_by_score()
         )
         for player in player_list:
-            if (player_role := find_discord_role(player, ctx.guild.roles)) is not None:
-                player_name = player_role.mention
-            else:
-                player_name = player.get_name()
-
             if board.is_player_hidden(player):
                 continue
+
+            player_role = find_discord_role(player, ctx.guild.roles)
+            player_name = player_role.mention if player_role else player.get_name()
+
             response += (
                 f"\n**{player_name}**: "
                 f"{len(player.centers)} ({'+' if len(player.centers) - len(player.units) >= 0 else ''}"
                 f"{len(player.centers) - len(player.units)}) "
             )
 
-            if (previous_scs := player.sc_history.get(previous_year)) is not None:
-                sc_diff = len(player.centers) - previous_scs
-                response += (
-                    f"({'+' if sc_diff >= 0 else ''}"
-                    f"{sc_diff} SC{'s' if abs(sc_diff) != 1 else ''}) "
-                )
+            if (previous_scs := player.sc_history.get(previous_year)) is None:
+                response += f"[{round(board.get_score(player) * 100, 1)}%]"
+                continue
+            sc_diff = len(player.centers) - previous_scs
+            response += (
+                f"({'+' if sc_diff >= 0 else ''}"
+                f"{sc_diff} SC{'s' if abs(sc_diff) != 1 else ''}) "
+            )
 
             response += f"[{round(board.get_score(player) * 100, 1)}%]"
         return response
@@ -352,10 +351,12 @@ class CommandCog(commands.Cog):
             return
         try:
             province = board.get_province(province_name)
-        except ValueError as _:
+        except ValueError as e:
             log_command(logger, ctx, message=f"Province `{province_name}` not found")
             await send_message_and_file(
-                channel=ctx.channel, title=f"Could not find province {province_name}"
+                channel=ctx.channel,
+                title=f"Could not find province {province_name}",
+                message=str(e)
             )
             return
 
@@ -391,10 +392,12 @@ class CommandCog(commands.Cog):
             adjacent_coasts += "\n- ".join(sorted(adjacent_list))
             adjacent_coasts += "\n"
         adjacent_sorted = sorted([adjacent.name for adjacent in province.adjacencies.get_all()])
-        unit_text = ((province.unit.player.get_name() if province.unit.player is not None else '')
+        if province.unit:
+            unit_text = ((province.unit.player.get_name() if province.unit.player is not None else '')
                         + ' ' + province.unit.unit_type.name
-                        + (f" {province.unit.coast}" if province.unit.coast is not None else '')
-                    if province.unit else 'None')
+                        + (f" {province.unit.coast}" if province.unit.coast is not None else ''))
+        else:
+            unit_text = "None"
         out = f"Type: {province.type.name}\n" + \
             f"{coast_info}" + \
             f"Owner: {province.get_owner_name() if province.type != ProvinceType.SEA else 'None'}\n" + \
@@ -509,25 +512,6 @@ class CommandCog(commands.Cog):
             message=f"Found {sum(map(len, province_by_owner.values()))} provinces",
         )
         await send_message_and_file(channel=ctx.channel, message=message)
-
-    # @commands.command(
-    #     brief="wipe",
-    # )
-    # async def wipe(self, ctx: commands.Context) -> None:
-    #     board = manager.get_board(ctx.guild.id)
-    #     cs = []
-    #     pla = sorted(board.players, key=lambda p: p.name)
-    #     for p1 in pla:
-    #         for p2 in pla:
-    #             if p1.name < p2.name:
-    #                 c = f"{p1.name}-{p2.name}"
-    #                 cs.append(c.lower())
-
-    #     guild = ctx.guild
-
-    #     for channel in guild.channels:
-    #         if channel.name in cs:
-    #             await channel.delete()
 
     @commands.command(brief="Changes your nickname")
     async def nick(self, ctx: commands.Context) -> None:

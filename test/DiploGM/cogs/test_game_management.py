@@ -4,7 +4,6 @@ from __future__ import annotations
 from unittest import mock
 from unittest.mock import AsyncMock, MagicMock
 
-from discord.ext import commands
 
 from test.DiploGM.utils.mocks import (
     CogTestCase,
@@ -12,6 +11,7 @@ from test.DiploGM.utils.mocks import (
     create_mock_gm_context,
     create_mock_role,
 )
+from discord.ext import commands
 from DiploGM.cogs.game_management.game_management import GameManagementCog
 
 
@@ -19,11 +19,10 @@ class GMCogTestCase(CogTestCase):
     """Base class for GameManagementCog tests."""
 
     send_patch_targets = [
-        "DiploGM.cogs.game_management.adjudication.send_message_and_file",
         "DiploGM.services.adjudication.send_message_and_file",
         "DiploGM.cogs.game_management.game_creation.send_message_and_file",
         "DiploGM.cogs.game_management.game_editing.send_message_and_file",
-        "DiploGM.cogs.game_management.deadline_management.send_message_and_file",
+        "DiploGM.cogs.game_management.game_management.send_message_and_file",
         "DiploGM.utils.send_message.send_message_and_file",
     ]
 

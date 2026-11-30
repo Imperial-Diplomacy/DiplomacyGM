@@ -47,7 +47,7 @@ class PartyCog(commands.Cog):
 
     def __init__(self, bot):
         self.bot: Bot = bot
-        self.eolhc_ed_members: Dict[int, List[int]] = dict()
+        self.eolhc_ed_members: Dict[int, List[int]] = {}
 
     @commands.command(hidden=True)
     @perms.gm_only("botsay")
@@ -408,7 +408,7 @@ class PartyCog(commands.Cog):
         except discord.Forbidden:
             await ctx.reply("Pesky Admin")
 
-    eolhc_permutations = list(map(lambda x: "".join(x), permutations("eolhc")))
+    eolhc_permutations = ["".join(x) for x in permutations("eolhc")]
     eolhc_permutations.remove("eolhc")
     eolhc_permutations.remove("eohlc")
 

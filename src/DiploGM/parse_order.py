@@ -514,7 +514,7 @@ def _parse_remove_order(command: str, player_restriction: Player | None, board: 
     command = command.lower().strip()
     components = command.split(maxsplit=1)
 
-    if components[0] in board.fetch_unit_types():
+    if components[0] in board.fetch_unit_types() and len(components) > 1:
         command = components[1]
     province, _ = board.get_province_and_coast(command)
 

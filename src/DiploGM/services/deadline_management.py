@@ -188,19 +188,11 @@ async def ping_players(request: CommandRequest, timestamp: str | None = None, me
     if len(player_roles) == 0:
         return False, ErrorMessage.NO_PLAYER_ROLE
 
-    player_categories = [c for c in request.guild.categories if config.is_player_category(c)]
-    if len(player_categories) == 0:
-        return False, ErrorMessage.NO_PLAYER_CATEGORY
-
     # ping required players
     pinged_players = 0
     failed_players = []
-    for channel in [ch for category in player_categories for ch in category.text_channels]:
-        if (player := perms.get_player_by_channel(board, channel)) is None:
-            continue
-
-        # player is completely dead, not worth pinging
-        if len(player.centers) + len(player.units) == 0:
+    for player, channel in perms.get_all_order_channels(board, request.guild).items():
+        if not channel or (len(player.units) + len(player.centers) == 0) or not player.is_active:
             continue
 
         if (role := find_discord_role(player, request.guild.roles)) is None:

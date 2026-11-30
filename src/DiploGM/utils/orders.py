@@ -66,7 +66,7 @@ def _get_build_orders(
         title = (
             f"**@{player.get_name()}**: ({center_count_label}{len(player.centers)})"
             + f"({entered_count_label}{order_count}/"
-            + f"{"`Builds available=`" if build_count >= 0 else "`Disbands required=`"}"
+            + f"{'`Builds available=`' if build_count >= 0 else '`Disbands required=`'}"
             + f"{'+' if build_count >= 0 else ''}{build_count})"
             + (
                 f" ({open_core_count_label}{open_core_count} °)"
@@ -117,7 +117,7 @@ def _get_move_orders(
     # TODO: Check interaction between FoW and DP orders
     dp_orders = board.get_player_dp_orders(player)
     if ((tags.subset == OrdersSubsetOption.MISSING and not missing) or
-        (OrdersSubsetOption.SUBMITTED and not ordered and not dp_orders)):
+        (tags.subset == OrdersSubsetOption.SUBMITTED and not ordered and not dp_orders)):
         return (None, None)
 
     forced_disband_count = sum(
@@ -144,7 +144,7 @@ def _get_move_orders(
         and tags.forced == ForcedDisbandOption.MARK_FORCED
         and forced_disband_count > 0
     ):
-        title += rf" {"`Forced disband count=`" if tags.explain else ""}({forced_disband_count} \*)"
+        title += rf" {'`Forced disband count=`' if tags.explain else ''}({forced_disband_count} \*)"
 
     body = ""
     if tags.blind:

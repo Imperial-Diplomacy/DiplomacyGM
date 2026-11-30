@@ -178,18 +178,15 @@ async def _ping_phase_change(guild: Guild, board: Board, log_url: str | None) ->
                 centers_lost = sorted([str(c) for c in centers_lost])
                 extra_info[player.name] += "\n**Centers lost**:\n" + "\n".join(centers_lost)
 
-    for ch in guild.text_channels:
-        if not config.is_player_category(ch.category):
-            continue
-        player = perms.get_player_by_channel(board, ch)
-        if not player or (len(player.units) + len(player.centers) == 0):
+    for player, channel in perms.get_all_order_channels(board, guild).items():
+        if not channel or (len(player.units) + len(player.centers) == 0):
             continue
 
         message = "The game has adjudicated!\n"
         if ping_players:
             role = find_discord_role(player, guild.roles)
             message = f"Hey **{role.mention if role else player.name}**, {message}"
-        await ch.send(message)
+        await channel.send(message)
 
         message = (
             (f"**Order Log:** {log_url}\n" if log_url else "")
@@ -198,7 +195,7 @@ async def _ping_phase_change(guild: Guild, board: Board, log_url: str | None) ->
             + extra_info.get(player.name, "")
         )
         await send_message_and_file(
-            channel=ch,
+            channel=channel,
             title="Adjudication Information",
             message=message,
         )
@@ -249,20 +246,16 @@ async def publish_orders(request: CommandRequest, *args) -> tuple[bool, str | No
             await post_deadline(request)
     return True, None
 
-async def publish_fow_moves(command_request: CommandRequest):
+async def publish_fow_moves(request: CommandRequest):
     """Publishes Fog of War maps to each player's orders channel"""
-    board = manager.get_board(command_request.guild.id)
+    board = manager.get_board(request.guild.id)
     prev_turn = board.turn.get_previous_turn()
-    for channel in command_request.guild.text_channels:
-        if not config.is_player_category(channel.category):
-            continue
-        if not (player := perms.get_player_by_channel(board, channel)):
-            continue
-        if (len(player.units) + len(player.centers) == 0) or not player.is_active:
+    for player, channel in perms.get_all_order_channels(board, request.guild).items():
+        if not channel or (len(player.units) + len(player.centers) == 0) or not player.is_active:
             continue
 
         file, file_name = manager.draw_map(
-            server_id=command_request.guild.id,
+            server_id=request.guild.id,
             draw_moves=True,
             turn=prev_turn,
             fow_player=player,
@@ -279,7 +272,7 @@ async def publish_fow_moves(command_request: CommandRequest):
         await asyncio.sleep(0)
 
         file, file_name = manager.draw_map(
-            server_id=command_request.guild.id,
+            server_id=request.guild.id,
             draw_moves=False,
             turn=board.turn,
             fow_player=player,
@@ -296,7 +289,7 @@ async def publish_fow_moves(command_request: CommandRequest):
         await asyncio.sleep(0)
 
     await send_message_and_file(
-        channel=command_request.channel,
+        channel=request.channel,
         title="Published maps to order channels",
     )
 
@@ -315,12 +308,8 @@ async def publish_fow_order_logs(request: CommandRequest):
         explain=False,
     )
 
-    for channel in request.guild.text_channels:
-        if not config.is_player_category(channel.category):
-            continue
-        if not (player := perms.get_player_by_channel(board, channel)):
-            continue
-        if (len(player.units) + len(player.centers) == 0) or not player.is_active:
+    for player, channel in perms.get_all_order_channels(board, request.guild).items():
+        if not channel or (len(player.units) + len(player.centers) == 0) or not player.is_active:
             continue
 
         prev_player = old_board.get_player(player.name)

@@ -71,12 +71,19 @@ def _manage_coast_signature(keyword: str) -> str:
 def parse_season(arguments: list[str], default_turn: Turn) -> Turn:
     """Given a string, attempts to parse it into a Turn.
     The result should be at latest default_turn, and that is used if year is not given."""
-    season_dict = {"s": PhaseName.SPRING_MOVES, "f": PhaseName.FALL_MOVES, "w": PhaseName.WINTER_BUILDS}
     year, season, retreat = None, None, False
     for s in arguments:
         s = s.lower()
-        year = int(s) if s.isnumeric() else year
-        season = season_dict.get(s, season)
+        if s.isnumeric():
+            year = int(s)
+
+        if s in ["spring", "s", "sm", "sr"]:
+            season = PhaseName.SPRING_MOVES
+        elif s in ["fall", "f", "fm", "fr"]:
+            season = PhaseName.FALL_MOVES
+        elif s in ["winter", "w", "wa"]:
+            season = PhaseName.WINTER_BUILDS
+
         retreat = retreat or s in ["retreat", "retreats", "r", "sr", "fr"]
 
     if year is None and season is None:
