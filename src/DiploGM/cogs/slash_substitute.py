@@ -93,15 +93,11 @@ class SlashSubstituteCog(commands.Cog):
 
         # TODO: app_commands permissions check decorators
         if not perms.is_gm(interaction.user):
-            await interaction.response.send_message(
-                "You are not allowed to use `.advertise`!", ephemeral=True
-            )
+            await interaction.response.send_message("You are not allowed to use `.advertise`!", ephemeral=True)
             return
 
         if not perms.is_gm_channel(interaction.channel):
-            await interaction.response.send_message(
-                "You are not allowed to use `.advertise` here!", ephemeral=True
-            )
+            await interaction.response.send_message("You are not allowed to use `.advertise` here!", ephemeral=True)
             return
 
         # HACK: Should create an approved list of servers
@@ -122,7 +118,7 @@ class SlashSubstituteCog(commands.Cog):
             ),
         }
 
-        if any(map(lambda pair: pair[1] is None, locations.items())):
+        if any(pair[1] is None for pair in locations.items()):
             out = "Could not access the relevant locations:\n"
             for k, v in locations.items():
                 if v is None:
@@ -158,7 +154,7 @@ class SlashSubstituteCog(commands.Cog):
         if timestamp is None:
             timestamp_msg = "Permanent"
         else:
-            match = re.match(r"<t:(\d{10}):?(f|F|d|D|t|T|R)>", timestamp)
+            match = re.match(r"<t:(\d{10}):?([fFdDtTR])>", timestamp)
             if match:
                 timestamp_msg = f"until <t:{match.group(1)}:F>"
             else:
@@ -308,12 +304,10 @@ class SlashSubstituteCog(commands.Cog):
         # CHECK ALL LOCATIONS ARE AVAILABLE
         locations = {
             "hub_server": bot.get_guild(config.HUB_SERVER_ID),
-            "tracker_channel": bot.get_channel(
-                config.HUB_SERVER_SUBSTITUTE_LOG_CHANNEL_ID
-            ),
+            "tracker_channel": bot.get_channel(config.HUB_SERVER_SUBSTITUTE_LOG_CHANNEL_ID),
         }
 
-        if any(map(lambda pair: pair[1] is None, locations.items())):
+        if any(pair[1] is None for pair in locations.items()):
             out = "Could not access the relevant locations:\n"
             for k, v in locations.items():
                 if v is None:
@@ -335,14 +329,12 @@ class SlashSubstituteCog(commands.Cog):
         # CHECK ALL ROLES ARE AVAILABLE
         roles = {
             "power": power_role,
-            "power-orders": discord_find(
-                lambda r: r.name == f"orders-{power_role.name.lower()}", guild.roles
-            ),
+            "power-orders": discord_find(lambda r: r.name == f"orders-{power_role.name.lower()}", guild.roles),
             "player": discord_find(lambda r: r.name == "Player", guild.roles),
             "cspec": discord_find(lambda r: r.name == "Country Spectator", guild.roles),
         }
 
-        if any(map(lambda pair: pair[1] is None, roles.items())):
+        if any(pair[1] is None for pair in roles.items()):
             out = "Could not access the relevant roles:\n"
             for k, v in roles.items():
                 if v is None:
@@ -353,18 +345,11 @@ class SlashSubstituteCog(commands.Cog):
             return
 
         if roles["player"] in incoming_user.roles:
-            await interaction.followup.send(
-                f"{incoming_user.mention} is already a player!"
-            )
+            await interaction.followup.send(f"{incoming_user.mention} is already a player!")
             return
 
-        if (
-            roles["cspec"] in incoming_user.roles
-            and power_role not in incoming_user.roles
-        ):
-            await interaction.followup.send(
-                f"{incoming_user.mention} is a Country Spectator for another Power!"
-            )
+        if roles["cspec"] in incoming_user.roles and power_role not in incoming_user.roles:
+            await interaction.followup.send(f"{incoming_user.mention} is a Country Spectator for another Power!")
             return
 
         prev_spec = manager.get_spec_request(guild.id, incoming_user.id)
@@ -377,56 +362,39 @@ class SlashSubstituteCog(commands.Cog):
                     message=f"{incoming_user.mention} is previously spectated a currently unknown power.",
                 )
                 return
-            await interaction.followup.send(
-                f"{incoming_user.mention} is previously spectated {other.mention}!"
-            )
+            await interaction.followup.send(f"{incoming_user.mention} is previously spectated {other.mention}!")
             return
 
         # OUTPUT TO REPUTATION-TRACKER
-        outgoing_username = outgoing_username.strip()
-        if outgoing_username.startswith("@"):
-            outgoing_username = outgoing_username[1:]
+        outgoing_username = outgoing_username.strip().removeprefix("@")
 
         match = re.match(r"<@(\d+)>", outgoing_username)
         if match:
-            await interaction.followup.send(
-                "Argument `outgoing_username` does not support user mentions."
-            )
+            await interaction.followup.send("Argument `outgoing_username` does not support user mentions.")
             return
-        outgoing_user = discord_find(
-            lambda m: m.name == outgoing_username, guild.members
-        )
+        outgoing_user = discord_find(lambda m: m.name == outgoing_username, guild.members)
 
         # try to get outgoing user: if username provided and not in game server but still in the hub
         if not outgoing_user:
-            outgoing_user = discord_find(
-                lambda m: m.name == outgoing_username, locations["hub_server"].members
-            )
+            outgoing_user = discord_find(lambda m: m.name == outgoing_username, locations["hub_server"].members)
 
         try:
-            await incoming_user.add_roles(
-                power_role, roles["power-orders"], roles["player"]
-            )
+            await incoming_user.add_roles(power_role, roles["power-orders"], roles["player"])
             await incoming_user.remove_roles(roles["cspec"])
             wave = manager.ctx_parameters.get(guild.id, {}).get("wave", None)
             if wave:
                 incoming_hub_member = locations["hub_server"].get_member(incoming_user.id)
-                for role in locations["hub_server"].roles:
-                    if role.name.lower().startswith(wave.lower()) and incoming_hub_member:
-                        await incoming_hub_member.add_roles(role)
-                        break
+                role = discord.utils.get(locations["hub_server"].roles, name=f"{wave} Player")
+                if incoming_hub_member and role:
+                    await incoming_hub_member.add_roles(role)
 
             if not outgoing_user:
-                await interaction.followup.send(
-                    f"{outgoing_user} not in this server or the hub server."
-                )
+                await interaction.followup.send(f"{outgoing_user} not in this server or the hub server.")
             else:
                 outgoing_member = guild.get_member(outgoing_user.id)
                 if outgoing_member:
                     await outgoing_member.add_roles(power_role, roles["cspec"])
-                    await outgoing_member.remove_roles(
-                        roles["power-orders"], roles["player"]
-                    )
+                    await outgoing_member.remove_roles(roles["power-orders"], roles["player"])
         except discord.HTTPException as e:
             await send_message_and_file(
                 channel=interaction.channel,
@@ -434,7 +402,6 @@ class SlashSubstituteCog(commands.Cog):
                 message=f"Will have to be done manually.\n`{e}`",
                 embed_colour=config.ERROR_COLOUR,
             )
-            pass
 
         # OUTPUT TO REPUTATION TRACKER
         board = manager.get_board(guild.id)
@@ -446,26 +413,16 @@ class SlashSubstituteCog(commands.Cog):
             f"Phase: {board.turn}\n"
             f"Reason: {reason}"
         )
-        self.service.create_delta(
-            incoming_user.id, delta=3, reason=f"Substituted into: {guild.name}"
-        )
+        self.service.create_delta(incoming_user.id, delta=3, reason=f"Substituted into: {guild.name}")
 
         if recommended_penalty is not None:
             out += f"\nRecommended Penalty: {recommended_penalty}"
-
-        link = await send_message_and_file(
-            channel=locations["tracker_channel"], message=out
-        )
-
-        sub_tracking = discord_find(
-            lambda c: c.name == "player-sub-tracking", guild.channels
-        )
+        link = await send_message_and_file(channel=locations["tracker_channel"], message=out)
+        sub_tracking = discord_find(lambda c: c.name == "player-sub-tracking", guild.channels)
         if sub_tracking and isinstance(sub_tracking, discord.TextChannel):
             link = await send_message_and_file(channel=sub_tracking, message=out)
 
-        await interaction.followup.send(
-            f"Substitution made for {power_role.mention}: {link.jump_url}"
-        )
+        await interaction.followup.send(f"Substitution made for {power_role.mention}: {link.jump_url}")
 
 
 async def setup(bot):

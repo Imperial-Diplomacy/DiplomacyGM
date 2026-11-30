@@ -87,20 +87,15 @@ class PanelDrawer:
         sort_powers &= (self.board.data.get("fow", "disabled") != "enabled" or self.restriction is None)
         if sort_powers:
             original_trans = TransGL3(power_element)
-            translation = self.scoreboard_power_locations[
-                banner_index
-            ] - original_trans.transform(initial_pretransform_coordinates)
+            translation = self.scoreboard_power_locations[banner_index] - \
+                          original_trans.transform(initial_pretransform_coordinates)
             offset = TransGL3().init(x_c=translation.real, y_c=translation.imag)
             power_element.set("transform", str(original_trans * offset))
 
         for index, value in (self.board_svg_data["scoreboard"].get("indexes", {}).items()):
             if not index.isnumeric() or (i := int(index)) >= len(power_element):
                 continue
-            if (
-                value == "__name__"
-                and not high_player_count
-                and not player_data.get("nickname")
-            ):
+            if value == "__name__" and not high_player_count and not player_data.get("nickname"):
                 continue
 
             # Fix for Poland-Lithuanian Commonwealth
@@ -116,9 +111,7 @@ class PanelDrawer:
             score = str(len(player.centers)) if display_scs else "?"
             value = value.replace("__name__", player.get_name())
             value = value.replace("__score__", score)
-            value = value.replace(
-                "__pct__", "{:.0f}%".format(self.board.get_score(player) * 100)
-            )
+            value = value.replace("__pct__", "{:.0f}%".format(self.board.get_score(player) * 100))
             value = value.replace("__iscc__", str(player_data["iscc"]))
             if self.board.data.get("victory_conditions", "classic") == "classic":
                 value = value.replace("__vscc__", str(self.board.data["victory_count"]))

@@ -3,14 +3,21 @@ Currently only works with Azure and isn't really meant for public use, but it co
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from pathlib import Path
 
 from typing import TYPE_CHECKING
 import boto3
 from botocore.config import Config
-from discord.ext import commands
+from discord import TextChannel
 from DiploGM.utils.image import svg_to_png
-from DiploGM.config import MAP_ARCHIVE_ACCESS_KEY_ID, MAP_ARCHIVE_ACCOUNT_ID, MAP_ARCHIVE_BUCKET_NAME, MAP_ARCHIVE_SECRET_ACCESS_KEY
+from DiploGM.config import (
+    MAP_ARCHIVE_ACCESS_KEY_ID,
+    MAP_ARCHIVE_ACCOUNT_ID,
+    MAP_ARCHIVE_BUCKET_NAME,
+    MAP_ARCHIVE_SECRET_ACCESS_KEY
+)
 from DiploGM.models.turn import Turn
 from DiploGM.utils import send_message_and_file
 
@@ -20,7 +27,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 if MAP_ARCHIVE_SECRET_ACCESS_KEY:
-    s3 = boto3.client(
+    S3 = boto3.client(
         service_name="s3",
         endpoint_url=f"https://{MAP_ARCHIVE_ACCOUNT_ID}.r2.cloudflarestorage.com",
         aws_access_key_id=MAP_ARCHIVE_ACCESS_KEY_ID,
@@ -30,9 +37,11 @@ if MAP_ARCHIVE_SECRET_ACCESS_KEY:
             response_checksum_validation="WHEN_SUPPORTED"
         ),
     )
+else:
+    S3 = None
 
 async def upload_map_to_archive(
-    ctx: commands.Context,
+    channel: TextChannel,
     server_id: int,
     board: Board,
     game_map: bytes,
@@ -40,30 +49,32 @@ async def upload_map_to_archive(
     draw_moves: bool = True,
 ) -> None:
     """Uploads a map to the archive given a server ID and the map as a PNG."""
-    if not MAP_ARCHIVE_SECRET_ACCESS_KEY:
+    if not MAP_ARCHIVE_SECRET_ACCESS_KEY or not S3:
         return
     if turn is None:
         turn = board.turn
     if not draw_moves:
         turn = turn.get_previous_turn()
     turnstr = format(turn, "%y%s")
+
     key = None
-    with open("gamelist.tsv", "r", encoding="utf-8") as gamefile:
-        for server in gamefile:
-            server_info = server.strip().split("\t")
-            if str(server_id) == server_info[0]:
-                key = f"{server_info[1]}/{server_info[2]}/{turnstr}{'m' if draw_moves else 'r'}.png"
-                break
+    game_list = await asyncio.to_thread(Path("gamelist.tsv").read_text, encoding="utf-8")
+    for server in game_list.splitlines():
+        server_info = server.strip().split("\t")
+        if str(server_id) == server_info[0]:
+            key = f"{server_info[1]}/{server_info[2]}/{turnstr}{'m' if draw_moves else 'r'}.png"
+            break
     if key is None:
         return
+
     png_map, _ = await svg_to_png(game_map, key, board.data["svg config"])
-    s3.put_object(
+    S3.put_object(
         Bucket=MAP_ARCHIVE_BUCKET_NAME,
         Key=key,
         Body=png_map,
         ContentType="image/png",
     )
     await send_message_and_file(
-        channel=ctx.channel,
+        channel=channel,
         title=f"Uploaded {turn} {'moves' if draw_moves else 'results'} map to archive",
     )

@@ -235,9 +235,7 @@ async def reset_server(ctx: commands.Context) -> None:
     if "confirm" not in remove_prefix(ctx).lower():
         return
 
-    player_names = {
-        c.name[:-7] for c in ctx.guild.channels if c.name.endswith("-orders")
-    }
+    player_names = {c.name[:-7] for c in ctx.guild.channels if c.name.endswith("-orders")}
     for category in ctx.guild.categories:
         if category.name.lower().startswith(("comms ", "orders")) or category.name.lower() == "voids":
             for channel in category.channels:

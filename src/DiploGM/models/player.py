@@ -91,13 +91,8 @@ class Player:
         centers = sorted(self.centers, key=lambda c: c.name)
         center_str = f"({len(centers)}):"
         for center in centers:
-            core_str = (
-                " (core)"
-                if center.core_data.core == self
-                else " (half-core)"
-                if center.core_data.half_core == self
-                else ""
-            )
+            core_str = " (half-core)" if center.core_data.half_core == self else ""
+            core_str = " (core)" if center.core_data.core == self else core_str
             center_str += f"{bullet}{center.name}{core_str}"
 
         player_data = board.data["players"][self.name]

@@ -15,6 +15,7 @@ from DiploGM.config import (
 )
 from DiploGM.models.spec_request import SpectatorBan, SpectatorBanRepository
 from DiploGM.utils import send_message_and_file
+from DiploGM.utils.channels import get_gm_channel
 from DiploGM.manager import Manager
 from DiploGM.utils.send_message import ErrorMessage, send_error
 
@@ -23,7 +24,7 @@ manager = Manager()
 COUNTRY_SPEC_NAME = "Country Spectator"
 
 # TODO: Move this to a config
-MAX_SPECS = 5
+MAX_SPECS = 8
 
 class SpecView(discord.ui.View):
     """Handles the button presses for spectator requests."""
@@ -314,7 +315,7 @@ class SpectatorCog(commands.Cog):
             discord.utils.get(guild.roles, name="Heavenly Angel"),
         ]
 
-        if not any([_role in _member.roles for _role in _team_roles]):
+        if not any(_role in _member.roles for _role in _team_roles):
             await interaction.response.send_message(
                 f"Bot is not on GM Team! Alerting {_team.mention}"
             )
@@ -353,20 +354,14 @@ class SpectatorCog(commands.Cog):
     async def spec(self, interaction: discord.Interaction, power_role: discord.Role):
         """Request to spectate a player."""
         guild = interaction.guild
-        if not (
-            guild
-            and self.bot.user
-            and interaction.channel
-            and await self._validate_spec_request(interaction)
-        ):
+        if not (guild and self.bot.user and interaction.channel and await self._validate_spec_request(interaction)):
             return
 
         requester = guild.get_member(interaction.user.id)
         if not requester or not await self._validate_good_standing(interaction):
             return
 
-        admin_channel_names = ["admin-chat", "admin-spam", "gm-bot-commands"]
-        admin_channel = discord.utils.find(lambda c: c.name in admin_channel_names, guild.text_channels)
+        admin_channel = get_gm_channel(guild)
         if not admin_channel:
             logger.warning("Server: %s does not have a #gm-bot-commands channel.", guild.name)
             await interaction.response.send_message("Could not process your request. (Contact Admin)", ephemeral=True)
@@ -389,16 +384,12 @@ class SpectatorCog(commands.Cog):
             return
 
         # prevent spectating non-power roles
-        if (power_role.name in RESTRICTED_ROLE_NAMES or power_role.name.find("-orders") != -1):
-            await interaction.response.send_message(
-                "Can't spectate that role!", ephemeral=True
-            )
+        if power_role.name in RESTRICTED_ROLE_NAMES or power_role.name.startswith("orders-"):
+            await interaction.response.send_message("Can't spectate that role!", ephemeral=True)
             return
 
         # get country spectator role
-        cspec_role = discord.utils.find(
-            lambda r: r.name == COUNTRY_SPEC_NAME, guild.roles
-        )
+        cspec_role = discord.utils.find(lambda r: r.name == COUNTRY_SPEC_NAME, guild.roles)
         if not cspec_role:
             await interaction.response.send_message(f"Could not find {COUNTRY_SPEC_NAME} role! Contact GM.")
             return
@@ -424,9 +415,7 @@ class SpectatorCog(commands.Cog):
             lambda c: c.name == f"{power_role.name.lower()}{PLAYER_CHANNEL_SUFFIX}",
             guild.text_channels,
         )
-        role_void = discord.utils.find(
-            lambda c: c.name == f"{power_role.name.lower()}-void", guild.text_channels
-        )
+        role_void = discord.utils.find(lambda c: c.name == f"{power_role.name.lower()}-void", guild.text_channels)
         if not role_channel or not role_void:
             await interaction.response.send_message(
                 "Please specify a playable power.", ephemeral=True
@@ -495,7 +484,7 @@ class SpectatorCog(commands.Cog):
         if not guild:
             return
 
-        cspec = discord_find(lambda r: r.name == COUNTRY_SPEC_NAME, guild.roles)
+        cspec = discord.utils.get(guild.roles, name=COUNTRY_SPEC_NAME)
         if cspec is None:
             await send_message_and_file(
                 channel=ctx.channel,
@@ -511,12 +500,7 @@ class SpectatorCog(commands.Cog):
 
             power_role = None
             for role in member.roles:
-                if discord_find(
-                    lambda c: c.name == f"{role.name.lower()}-orders",
-                    guild.text_channels,
-                ):
-                    power_role = role
-                    break
+                power_role = power_role or discord.utils.get(guild.text_channels, name=f"{role.name.lower()}-orders")
 
             if power_role is None:
                 continue
@@ -524,9 +508,7 @@ class SpectatorCog(commands.Cog):
             result = manager.save_spec_request(guild.id, member.id, power_role.id)
             out += f"{member.mention} -> {power_role.mention}: {result}\n"
 
-        await send_message_and_file(
-            channel=ctx.channel, title="Spectator Backlog Results", message=out
-        )
+        await send_message_and_file(channel=ctx.channel, title="Spectator Backlog Results", message=out)
 
 
 async def setup(bot):

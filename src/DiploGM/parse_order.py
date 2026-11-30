@@ -69,7 +69,12 @@ class TreeToOrder(Transformer):
     def unit(self, s) -> Unit:
         """Gets the Unit located in a Province."""
         # ignore the fleet/army signifier, if exists
-        unit = s[-1][0].unit
+        province: Province = s[-1][0]
+        if (self.board.data.get("fow", "disabled") == "enabled" and
+            self.player_restriction is not None and
+            province not in self.board.get_visible_provinces(self.player_restriction)):
+            raise ValueError("You cannot order units in the Fog of War")
+        unit = province.unit
         if unit is None:
             raise ValueError(f"No unit in {s[-1][0]}")
 
@@ -290,13 +295,8 @@ class TreeToOrder(Transformer):
     def order(self, unit_order: tuple[Unit, order.UnitOrder]) -> Unit:
         """Processes orders done in Movement phases, taking in a tuple of what was returned by the above."""
         unit, movement_order = unit_order
-        if (
-            self.player_restriction is not None
-            and unit.player != self.player_restriction
-        ):
-            if (
-                unit.player is None or not unit.player.is_active
-            ) and movement_order is None:
+        if self.player_restriction is not None and unit.player != self.player_restriction:
+            if (unit.player is None or not unit.player.is_active) and movement_order is None:
                 return unit
             raise PermissionError(
                 f"{self.player_restriction.name} does not control the unit in {unit.province.name}, "
@@ -351,6 +351,8 @@ def _handle_individual_order(
     current_order: str, parser: Lark, player_restriction: Player | None, board: Board
 ) -> tuple[str, Unit | None, str | None]:
     logger.debug(current_order)
+    current_order = current_order.replace(" -", " - ")
+    current_order = current_order.replace("- ", " - ")
     cmd = parser.parse(current_order.strip().lower() + " ")
     ordered_unit: Unit = generator.transform(cmd)
     if board.turn.is_builds():
@@ -391,6 +393,26 @@ def _handle_individual_order(
         orderoutput = f"{color}{ordered_unit} {ordered_unit.order}"
     return orderoutput, movement, warning
 
+def _get_dp_and_build_errors(board: Board, player_restriction: Player | None) -> list[str]:
+    errors = []
+    if board.turn.is_moves() and player_restriction is not None:
+        if (spent_dp := board.get_dp_spent(player_restriction)) > player_restriction.dp_max:
+            errors.append(
+                f"You have allocated {spent_dp} DP but only have {player_restriction.dp_max} DP. "
+                + "Please reduce a unit's DP allocation or set it to zero."
+            )
+
+    if board.turn.is_builds() and player_restriction is not None:
+        expected_builds = len(player_restriction.centers) - len(player_restriction.units)
+        build_difference = player_restriction.get_number_of_builds() - expected_builds
+        if expected_builds * build_difference > 0: # If they're both the same sign
+            errors.append(
+                f"You have inputted {abs(build_difference)} more "
+                + f"{'build' if expected_builds > 0 else 'disband'} "
+                + f"order{'' if abs(build_difference) == 1 else 's'} than necessary. "
+                + "Please use .remove_order to fix this."
+            )
+    return errors
 
 def parse_order(
     message: str, player_restriction: Player | None, board: Board
@@ -417,9 +439,7 @@ def parse_order(
         if not current_order.strip():
             continue
         try:
-            cur_order, move, warn = _handle_individual_order(
-                current_order, parser, player_restriction, board
-            )
+            cur_order, move, warn = _handle_individual_order(current_order, parser, player_restriction, board)
             orderoutput.append(cur_order)
             if move is not None:
                 movement.append(move)
@@ -432,49 +452,19 @@ def parse_order(
             orderoutput.append(f"\u001b[0;31m{current_order}")
             errors.append(f"`{current_order}`: Please fix this order and try again")
 
-    if board.turn.is_moves() and player_restriction is not None:
-        if (
-            spent_dp := board.get_dp_spent(player_restriction)
-        ) > player_restriction.dp_max:
-            errors.append(
-                f"You have allocated {spent_dp} DP but only have {player_restriction.dp_max} DP. "
-                + "Please reduce a unit's DP allocation or set it to zero."
-            )
-
-    if board.turn.is_builds() and player_restriction is not None:
-        expected_builds = len(player_restriction.centers) - len(
-            player_restriction.units
-        )
-        build_difference = player_restriction.get_number_of_builds() - expected_builds
-        if (expected_builds < 0 and build_difference < 0) or (
-            expected_builds > 0 and build_difference > 0
-        ):
-            errors.append(
-                f"You have inputted {abs(build_difference)} more "
-                + f"{'build' if expected_builds > 0 else 'disband'} "
-                + f"order{'' if abs(build_difference) == 1 else 's'} than necessary. "
-                + "Please use .remove_order to fix this."
-            )
+    errors += _get_dp_and_build_errors(board, player_restriction)
 
     paginator = Paginator(prefix="```ansi\n", suffix="```", max_size=4096)
     for line in orderoutput:
         paginator.add_line(line)
 
     output = paginator.pages
-    return_dict = {
-        "messages": output,
-        "player": player_restriction,
-        "units": movement,
-    }
+    return_dict = {"messages": output, "units": movement}
     if warnings:
-        output[-1] += (
-            "\n**Warnings (Orders validated, but might fail):**\n" + "\n".join(warnings)
-        )
+        output[-1] += "\n**Warnings (Orders validated, but might fail):**\n" + "\n".join(warnings)
         output[-1] += "\n" if errors else ""
     if errors:
-        output[-1] += "\n**Unable to validate the following orders:**\n" + "\n".join(
-            errors
-        )
+        output[-1] += "\n**Unable to validate the following orders:**\n" + "\n".join(errors)
         embed_colour = PARTIAL_ERROR_COLOUR if len(movement) > 0 else ERROR_COLOUR
         return_dict["embed_colour"] = embed_colour
     else:
@@ -520,48 +510,36 @@ def parse_remove_order(
     }
 
 
-def _parse_remove_order(
-    command: str, player_restriction: Player | None, board: Board
-) -> Player | Unit | str:
+def _parse_remove_order(command: str, player_restriction: Player | None, board: Board) -> Player | Unit | str:
     command = command.lower().strip()
-    components = command.split()
+    components = command.split(maxsplit=1)
 
-    if components[0] in board.fetch_unit_types():
-        command = " ".join(components[1:])
+    if components[0] in board.fetch_unit_types() and len(components) > 1:
+        command = components[1]
     province, _ = board.get_province_and_coast(command)
 
     if board.turn.is_builds():
         # remove build order
         player = province.owner
-        if player is None or (
-            player_restriction is not None and player != player_restriction
-        ):
-            raise PermissionError(
-                f"{player_restriction.name if player_restriction else 'Someone'} "
-                + f"does not control the unit in {command} which belongs to {player.name if player else 'no one'}"
-            )
-
-        remove_player_order_for_province(player, province)
-
-        return province.get_name()
+        if player is not None and player_restriction in (None, player):
+            remove_player_order_for_province(player, province)
+            return province.get_name()
+        raise PermissionError(
+            f"{player_restriction.name if player_restriction else 'Someone'} "
+            + f"does not control the unit in {command} which belongs to {player.name if player else 'no one'}"
+        )
 
     # remove unit's order
     # assert that the command user is authorized to order this unit
     unit = province.unit
-    if unit is not None and (
-        player_restriction is None or unit.player == player_restriction
-    ):
+    if unit is not None and (player_restriction is None or unit.player == player_restriction):
         unit.order = None
         return unit
     unit = province.dislodged_unit
-    if unit is not None and (
-        player_restriction is None or unit.player == player_restriction
-    ):
+    if unit is not None and (player_restriction is None or unit.player == player_restriction):
         unit.order = None
         return unit
-    raise ValueError(
-        f"You control neither a unit nor a dislodged unit in {province.name}"
-    )
+    raise ValueError(f"You control neither a unit nor a dislodged unit in {province.name}")
 
 
 def remove_player_order_for_province(player: Player, province: Province):

@@ -12,6 +12,7 @@ from DiploGM import perms
 from DiploGM.db.database import get_connection
 from DiploGM.errors import MapRenderError
 from DiploGM.parse_order import parse_order, parse_remove_order
+from DiploGM.perms import is_player_category
 from DiploGM.utils import get_orders, log_command, parse_season, send_message_and_file
 from DiploGM.utils.image import svg_to_png
 from DiploGM.utils.open_cores import get_open_core_text
@@ -33,6 +34,7 @@ from DiploGM.utils.send_message import (
 logger = logging.getLogger(__name__)
 manager = Manager()
 
+ORDERS_LOCKED = "Orders locked - not processing"
 MISSING_ALIASES = ["missing", "miss", "m"]
 SUBMITTED_ALIASES = ["submitted", "submit", "sub", "s"]
 BLIND_ALIASES = ["blind", "b"]
@@ -71,7 +73,7 @@ class PlayerCog(commands.Cog):
         board = manager.get_board(ctx.guild.id)
 
         if player and not board.orders_enabled:
-            log_command(logger, ctx, "Orders locked - not processing")
+            log_command(logger, ctx, ORDERS_LOCKED)
             await send_orders_locked_error(ctx.channel)
             return
 
@@ -97,6 +99,7 @@ class PlayerCog(commands.Cog):
             log_command(
                 logger, ctx, message=message["messages"][0][:100], level=logging.DEBUG
             )
+        message.pop("units", None)
         await send_message_and_file(channel=ctx.channel, **message)
 
     @commands.command(
@@ -110,7 +113,7 @@ class PlayerCog(commands.Cog):
         board = manager.get_board(ctx.guild.id)
 
         if player and not board.orders_enabled:
-            log_command(logger, ctx, "Orders locked - not processing")
+            log_command(logger, ctx, ORDERS_LOCKED)
             await send_orders_locked_error(ctx.channel)
             return
 
@@ -123,6 +126,7 @@ class PlayerCog(commands.Cog):
         else:
             database.save_order_for_units(board, message["units"])
         log_command(logger, ctx, message=message["message"])
+        message.pop("units", None)
         await send_message_and_file(channel=ctx.channel, **message)
 
     @commands.command(brief="Clears all players orders.")
@@ -166,24 +170,29 @@ class PlayerCog(commands.Cog):
             0 < len(set(arguments).intersection(set(aliases)))
         )
 
+        if any_alias_in_args(MISSING_ALIASES):
+            subset = OrdersSubsetOption.MISSING
+        elif any_alias_in_args(SUBMITTED_ALIASES):
+            subset = OrdersSubsetOption.SUBMITTED
+        else:
+            subset = OrdersSubsetOption.FULL
+        if any_alias_in_args(FORCED_RETREAT_ALIASES):
+            forced = ForcedDisbandOption.MARK_FORCED
+        elif any_alias_in_args(FREE_RETREAT_ALIASES):
+            forced = ForcedDisbandOption.ONLY_FREE
+        else:
+            forced = ForcedDisbandOption.UNMARKED
+
         tags = ViewOrdersTags(
-            subset=OrdersSubsetOption.MISSING
-            if any_alias_in_args(MISSING_ALIASES)
-            else OrdersSubsetOption.SUBMITTED
-            if any_alias_in_args(SUBMITTED_ALIASES)
-            else OrdersSubsetOption.FULL,
+            subset=subset,
             blind=any_alias_in_args(BLIND_ALIASES),
-            forced=ForcedDisbandOption.MARK_FORCED
-            if any_alias_in_args(FORCED_RETREAT_ALIASES)
-            else ForcedDisbandOption.ONLY_FREE
-            if any_alias_in_args(FREE_RETREAT_ALIASES)
-            else ForcedDisbandOption.UNMARKED,
+            forced=forced,
             open_cores=any_alias_in_args(OPEN_CORES_ALIASES),
             explain=any_alias_in_args(EXPLAIN),
         )
 
         board = manager.get_board(ctx.guild.id)
-        order_text = get_orders(board, player, ctx, tags=tags)
+        order_text = get_orders(board, player, tags)
 
         log_command(
             logger,
@@ -191,6 +200,10 @@ class PlayerCog(commands.Cog):
             message=f"Success - generated orders for {board.turn}",
         )
         assert isinstance(order_text, str)
+        for cur_player in board.players:
+            role = find_discord_role(cur_player, ctx.guild.roles)
+            replace = role.mention if role is not None else cur_player.name
+            order_text = order_text.replace(f"@{cur_player.name}", replace)
         await send_message_and_file(
             channel=ctx.channel, title=f"{board.turn}", message=order_text
         )
@@ -229,9 +242,7 @@ class PlayerCog(commands.Cog):
             channel=ctx.channel, title=f"{board.turn} Open Cores", message=message_text
         )
 
-    async def _fetch_maps(
-        self, ctx: commands.Context, player: Player | None, show_moves: bool = False
-    ):
+    async def _fetch_maps(self, ctx: commands.Context, player: Player | None, show_moves: bool = False):
         assert ctx.guild is not None
         arguments = remove_prefix(ctx).lower().split()
         board = manager.get_board(ctx.guild.id)
@@ -241,7 +252,7 @@ class PlayerCog(commands.Cog):
         map_modes = get_map_options(board, arguments, user_prefs)
 
         if player and show_moves and not board.orders_enabled:
-            log_command(logger, ctx, "Orders locked - not processing")
+            log_command(logger, ctx, ORDERS_LOCKED)
             await send_orders_locked_error(ctx.channel)
             return
 
@@ -258,13 +269,8 @@ class PlayerCog(commands.Cog):
                 else None,
             )
         except MapRenderError as err:
-            logger.error(err, exc_info=True)
-            log_command(
-                logger,
-                ctx,
-                message="Failed to generate map for an unknown reason",
-                level=logging.ERROR,
-            )
+            logger.exception(err, exc_info=True)
+            log_command(logger, ctx, message="Failed to generate map for an unknown reason", level=logging.ERROR)
             await send_error(ctx.channel, ErrorMessage.UNKNOWN_ERROR)
             return
 
@@ -329,7 +335,7 @@ class PlayerCog(commands.Cog):
 
 
         if player and not board.orders_enabled:
-            log_command(logger, ctx, "Orders locked - not processing")
+            log_command(logger, ctx, ORDERS_LOCKED)
             await send_orders_locked_error(ctx.channel)
             return
 
@@ -494,9 +500,8 @@ class PlayerCog(commands.Cog):
             player = None
         else:
             channel_name: str = ctx.channel.name
-            if not channel_name.endswith(
-                config.PLAYER_CHANNEL_SUFFIX
-            ) and not channel_name.endswith(config.PLAYER_VOID_CHANNEL_SUFFIX):
+            if (not is_player_category(ctx.channel.category) or
+                not channel_name.endswith((config.PLAYER_CHANNEL_SUFFIX, config.PLAYER_VOID_CHANNEL_SUFFIX))):
                 await send_message_and_file(
                     channel=ctx.channel,
                     message="You may not create a press directory here.",
@@ -518,9 +523,7 @@ class PlayerCog(commands.Cog):
                 return
 
         if player is not None:
-            await self._player_press_directory(
-                ctx, channel=ctx.channel, player=player, power_roles=power_roles
-            )
+            await self._player_press_directory(ctx, channel=ctx.channel, player=player, power_roles=power_roles)
             return
 
         if "global" in arguments:
@@ -542,9 +545,7 @@ class PlayerCog(commands.Cog):
                         power_roles=power_roles,
                     )
 
-            await send_message_and_file(
-                channel=ctx.channel, message="Created press directories for all players"
-            )
+            await send_message_and_file(channel=ctx.channel, message="Created press directories for all players")
             return
         if len(ctx.message.role_mentions) > 0:
             for player in board.get_players():

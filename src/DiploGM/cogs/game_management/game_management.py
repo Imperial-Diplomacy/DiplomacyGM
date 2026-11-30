@@ -2,22 +2,25 @@
 This has a lot of commands, so logic has been split into separate modules."""
 
 import logging
+import re
 from typing import Optional
 import discord
 from discord.ext import commands
 from discord import app_commands
 from DiploGM.cogs.game_management import (
-    adjudication,
     channel_management,
     chaos,
-    deadline_management,
     game_creation,
     game_editing,
     grace,
     votes,
 )
 from DiploGM import perms
-from DiploGM.utils import send_message_and_file
+from DiploGM.services import adjudication, deadline_management
+from DiploGM.utils import log_command, send_message_and_file
+from DiploGM.utils.command_request import CommandRequest
+from DiploGM.utils.sanitise import get_map_options, remove_prefix
+from DiploGM.utils.send_message import ErrorMessage, send_error
 from DiploGM.manager import Manager
 
 logger = logging.getLogger(__name__)
@@ -183,13 +186,36 @@ class GameManagementCog(commands.Cog):
         Note:
             When orders are published, deadline is automatically advanced by 1-2 days depending on phase.
         """
-        await deadline_management.set_deadline(ctx)
+        assert ctx.guild is not None and isinstance(ctx.channel, discord.TextChannel)
+        request = CommandRequest(guild=ctx.guild, channel=ctx.channel, author=ctx.author)
+        content = remove_prefix(ctx)
+
+        if content.startswith("adjust"):
+            content = content.removeprefix("adjust").strip()
+            success, response = deadline_management.adjust_deadline(request, content)
+        elif content.startswith("cancel"):
+            success, response = deadline_management.cancel_deadline(request)
+        else:
+            success, response = deadline_management.set_deadline(request, content)
+
+        if success:
+            await send_message_and_file(channel=ctx.channel, message=response)
+        else:
+            logger.warning(response)
+            await send_error(ctx.channel, response)
 
     @commands.command(brief="Sets the default phase length")
     @perms.gm_only("set phase length")
-    async def set_phase_length(self, ctx: commands.Context) -> None:
+    async def set_phase_length(self, ctx: commands.Context, move_str: str, retreat_str: str, build_str: str) -> None:
         """Manages the phase length for each phase."""
-        await deadline_management.set_phase_length(ctx)
+        assert ctx.guild is not None and isinstance(ctx.channel, discord.TextChannel)
+        request = CommandRequest(guild=ctx.guild, channel=ctx.channel, author=ctx.author)
+        success, response = deadline_management.set_phase_length(request, (move_str, retreat_str, build_str))
+        if success:
+            await send_message_and_file(channel=ctx.channel, message=response)
+        else:
+            logger.warning(response)
+            await send_error(ctx.channel, response)
 
 
     @commands.command(
@@ -206,11 +232,44 @@ class GameManagementCog(commands.Cog):
         Note:
             Timestamp optional, will be formatted to "in XX hours" when displayed.
             If a deadline is set with .set_deadline, the timestamp will default to that time.
-            If a message is included, the players will be pinged with that instead of the standard informational message.
-            In the message, %p will be replaced with the ping, and if the message does not contain %p the ping will be prepended.
-            %F/%f/%D/%d/%T/%t/%R will be replaced with their respective timestamps, %F for full and %R for relative being most useful.
+            If a message is included, the players will be pinged with that instead of the standard message.
+            In the message, %p will be replaced with the ping.
+            %F/%f/%D/%d/%T/%t/%R will be replaced with timestamps, %F for full and %R for relative being most useful.
         """
-        await deadline_management.ping_players(ctx)
+        assert ctx.guild is not None and isinstance(ctx.channel, discord.TextChannel)
+        request = CommandRequest(guild=ctx.guild, channel=ctx.channel, author=ctx.author)
+        content = remove_prefix(ctx)
+
+        timestamp = None
+        if parsed_timestamp := re.match(r"^<t:(\d{10}):[a-zA-Z]>$", content.split(' ')[0]):
+            if len(content.split(' ')) > 1:
+                content = ' '.join(content.split(' ')[1:])
+            else:
+                content = ''
+            timestamp = parsed_timestamp.group(1)
+
+        success, response = await deadline_management.ping_players(request, timestamp=timestamp, message=content)
+        if success:
+            await send_message_and_file(channel=ctx.channel, message=response)
+        else:
+            logger.warning(response)
+            await send_error(ctx.channel, response)
+
+    @commands.command(
+        brief="Posts the current deadline to the deadlines channel"
+    )
+    @perms.gm_only("post deadline")
+    async def post_deadline(self, ctx: commands.Context) -> None:
+        """Posts the current deadline to the deadlines channel."""
+        assert ctx.guild is not None and isinstance(ctx.channel, discord.TextChannel)
+        request = CommandRequest(guild=ctx.guild, channel=ctx.channel, author=ctx.author)
+        success, response = await deadline_management.post_deadline(request)
+        if not success:
+            if not response:
+                await send_error(ctx.channel, ErrorMessage.UNKNOWN_ERROR)
+            else:
+                logger.warning(response)
+                await send_error(ctx.channel, response)
 
     @commands.command(
         brief="Disables orders until .unlock_orders is run",
@@ -223,7 +282,14 @@ class GameManagementCog(commands.Cog):
         Usage:
             `.lock_orders`
         """
-        await adjudication.lock_orders(ctx)
+        assert ctx.guild is not None and isinstance(ctx.channel, discord.TextChannel)
+        request = CommandRequest(guild=ctx.guild, channel=ctx.channel, author=ctx.author)
+        adjudication.lock_orders(request, lock=True)
+        log_command(logger, ctx, message="Locked orders")
+        await send_message_and_file(
+            channel=ctx.channel,
+            title="Locked orders"
+        )
 
     @commands.command(brief="Re-enables orders", aliases=["unlock"])
     @perms.gm_only("unlock orders")
@@ -233,7 +299,14 @@ class GameManagementCog(commands.Cog):
         Usage:
             `.unlock_orders`
         """
-        await adjudication.unlock_orders(ctx)
+        assert ctx.guild is not None and isinstance(ctx.channel, discord.TextChannel)
+        request = CommandRequest(guild=ctx.guild, channel=ctx.channel, author=ctx.author)
+        adjudication.lock_orders(request, lock=False)
+        log_command(logger, ctx, message="Unlocked orders")
+        await send_message_and_file(
+            channel=ctx.channel,
+            title="Unlocked orders"
+        )
 
     @commands.group(name="grace", brief="Manages graces", invoke_without_command=True)
     @perms.gm_only("handle graces")
@@ -364,7 +437,17 @@ class GameManagementCog(commands.Cog):
             Posts in player channels information about the phase change unless "silent" is passed.
             If configured, also uploads the map to the archive.
         """
-        await adjudication.publish_orders(ctx, *args)
+        assert ctx.guild is not None and isinstance(ctx.channel, discord.TextChannel)
+        request = CommandRequest(guild=ctx.guild, channel=ctx.channel, author=ctx.author)
+        success, response = await adjudication.publish_orders(request, *args)
+        if success:
+            log_command(logger, ctx, message="Published orders")
+        else:
+            if response is not None:
+                logger.error(response)
+                await send_error(ctx.channel, response)
+            else:
+                await send_error(ctx.channel, ErrorMessage.UNKNOWN_ERROR)
 
     @commands.command(brief="Adjudicates the game", aliases=["adju", "adjudication"])
     @perms.gm_only("adjudicate")
@@ -388,7 +471,27 @@ class GameManagementCog(commands.Cog):
             If `svg` and `full` are included, maps will still be uploaded as PNGs to the #maps channel.
             To undo an adjudication, use `.rollback`.
         """
-        await adjudication.adjudicate(ctx)
+        assert ctx.guild is not None and isinstance(ctx.channel, discord.TextChannel)
+        request = CommandRequest(guild=ctx.guild, channel=ctx.channel, author=ctx.author)
+        board = manager.get_board(ctx.guild.id)
+        arguments = remove_prefix(ctx).lower().split()
+        args = {
+            "return_svg": not ({"true", "t", "svg", "s"} & set(arguments)),
+            "map_modes": get_map_options(board, arguments, None),
+            "test": "test" in arguments,
+            "full": "full" in arguments and "test" not in arguments,
+            "movement": "movement" in arguments,
+            "force": ({"force", "confirm"} & set(arguments)) and "test" not in arguments,
+        }
+        success, response = await adjudication.adjudicate(request, args)
+        if success:
+            log_command(logger, ctx, message="Adjudicated")
+        else:
+            if response is not None:
+                logger.error(response)
+                await send_error(ctx.channel, response)
+            else:
+                await send_error(ctx.channel, ErrorMessage.UNKNOWN_ERROR)
 
     @commands.command(brief="Rolls back the game to the previous turn")
     @perms.gm_only("rollback")
@@ -531,7 +634,7 @@ class GameManagementCog(commands.Cog):
         """Note: Channels must already exist before running this command."""
         # Defer response since sending messages across multiple channels can take a few seconds
         await interaction.response.defer(ephemeral=True)
-        
+
         # Hand off execution to your management logic
         await channel_management.populate_channels(interaction)
 

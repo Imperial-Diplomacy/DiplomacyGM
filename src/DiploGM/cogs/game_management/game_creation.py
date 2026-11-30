@@ -47,18 +47,12 @@ async def create_game(ctx: commands.Context, *args) -> None:
     )
     if success:
         board = manager.get_board(ctx.guild.id)
-        for c in [
-            cat for cat in ctx.guild.categories if config.is_player_category(cat)
-        ]:
-            for ch in c.text_channels:
-                player = perms.get_player_by_channel(board, ch)
-                if not player:
-                    continue
-                await send_message_and_file(
-                    channel=ch,
-                    title="Welcome!",
-                    message=welcome_message,
-                )
+        for player, channel in perms.get_all_order_channels(board, ctx.guild).items():
+            if not channel:
+                await send_message_and_file(channel=ctx.channel,
+                                            message=f"Could not find orders channel for {player.get_name()}")
+            else:
+                await send_message_and_file(channel=channel, title="Welcome!", message=welcome_message)
     log_command(logger, ctx, message=message)
     await send_message_and_file(channel=ctx.channel, message=message)
 

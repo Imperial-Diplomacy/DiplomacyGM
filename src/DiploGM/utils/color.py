@@ -1,5 +1,4 @@
 import random as rng
-from math import sqrt, atan2, pi
 
 def lineartogamma(val: float) -> float:
     return 1.055 * val**(1/2.4) - 0.055 if val >= 0.0031308 else 12.92 * val
@@ -27,6 +26,6 @@ def oklab_random() -> str:
 
     r, g, b = clamp(0, r, 255), clamp(0, g, 255), clamp(0, b, 255)
 
-    hex = f"{r:02x}{g:02x}{b:02x}"
+    hexcode = f"{r:02x}{g:02x}{b:02x}"
 
-    return hex
+    return hexcode

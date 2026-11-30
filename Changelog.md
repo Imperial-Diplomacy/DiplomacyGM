@@ -1,3 +1,39 @@
+1.15.0
+=====
+Contributors:
+- Golden Kumquat
+
+Many thanks for the people who volunteered at the DiploGM Canary Server for finding ways to break the bot. Many of these bugfixes are due to their help.
+
+# Features
+- Added `.post_deadline`, which will have the bot post the latest deadline in the `#deadlines` channel
+- Added `.edit_server post_deadline <true|false>` which will cause the bot to post the deadline when orders are published
+- Added `.edit_server ping_phase_change <true|false>` which will ping players in their orders channels at adjudication
+
+# Quality of Life
+- If `.province_info` can't find a province, it will now offer alternate spellings (similar to a misspelt order)
+- It is now possible to order `province1- province2` and `province1 -province2`. Doing `province1-province2` will not work, as it can conflict with provinces such as Cap-Haitien
+
+# Developer Changes
+- Started the process of moving command execution logic away from command-reliant cogs to more flexible standalone services.
+- Moved the Scheduler into its own class, which starts up at bot startup (similar to Manager)
+
+# Bugfixes
+- The bot will no longer whine if you try to support-hold a unit that is ordered to move
+- Percentages should appear in the scoreboard even if it can't find a SC history
+- `.province_info` will now show sea provinces as unowned
+- The `all_province_data` command is now disabled in Fog of War games (credit: Coolisprat)
+- Doing `.press_directory` in a press channel named "country-orders" will no longer allow you to get another player's press directory
+- `.schedule_repeating` is now a lot more robust, and several bugs have been squashed
+- You will be properly warned if you try to spectate "@orders-country"
+- Adding wave roles on `/substitute` is more precise and should prevent one from accidentally being assigned a GM role instead of a player role
+- `.view_map random` should work again
+- Oil spill mode is now disabled on Fog of War games (credit: LuEmLi)
+- Not setting `map_width` in the variant config will no longer crash the bot
+- `.edit apocalypse` will no longer result in ghost units that require a map refresh
+- In Fog of War games, trying to order a unit from a province you can't see will no longer tell you who (if anyone) owns the unit there (credit: NoFlawsJustFeatures)
+
+
 1.14.1
 =====
 

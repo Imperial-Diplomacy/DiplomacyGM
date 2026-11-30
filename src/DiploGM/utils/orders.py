@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from typing import List, Tuple, TYPE_CHECKING
-from discord.ext.commands import Context
 
 from DiploGM.models.province import Province
-from DiploGM.utils.sanitise import find_discord_role
 from DiploGM.models.player import (
     ForcedDisbandOption,
     Player,
@@ -23,14 +21,12 @@ def _get_build_orders(
     board: Board,
     player: Player,
     player_restriction: Player | None,
-    ctx: Context,
     tags: ViewOrdersTags,
     visible_provinces: set[Province] | None = None,
 ) -> tuple[str | None, str | None]:
     """Returns a text representation of a player's build orders with the specific criteria.
     If no build orders match the criteria, returns (None, None) to indicate the player should be hidden.
     Tag options are currently Missing and Submitted."""
-    assert ctx.guild is not None
     if not player_restriction and (len(player.centers) + len(player.units) == 0):
         return None, None
 
@@ -40,11 +36,7 @@ def _get_build_orders(
     if visible_provinces is None:
         build_orders = player.build_orders
     else:
-        build_orders = [
-            order
-            for order in player.build_orders
-            if order.province in visible_provinces
-        ]
+        build_orders = [order for order in player.build_orders if order.province in visible_provinces]
 
     if tags.subset == OrdersSubsetOption.MISSING and abs(
         len(player.centers) - len(player.units) - player.waived_orders
@@ -58,11 +50,6 @@ def _get_build_orders(
     ):
         return None, None
 
-    if (player_role := find_discord_role(player, ctx.guild.roles)) is not None:
-        player_name = player_role.mention
-    else:
-        player_name = player.get_name()
-
     build_count = len(player.centers) - len(player.units)
     order_count = len(build_orders) + player.waived_orders
     open_core_count = sum(
@@ -72,38 +59,30 @@ def _get_build_orders(
 
     center_count_label = "`SCs=`" if tags.explain else ""
     entered_count_label = "`Orders entered=`" if tags.explain else ""
-    if tags.explain:
-        build_count_label = (
-            "`Builds available=`" if build_count >= 0 else "`Disbands required=`"
-        )
-    else:
-        build_count_label = ""
 
     open_core_count_label = "`Open cores=`" if tags.explain else ""
 
     if visible_provinces is None:
         title = (
-            f"**{player_name}**: ({center_count_label}{len(player.centers)})"
-            + f"({entered_count_label}{order_count}/{build_count_label}{'+' if build_count >= 0 else ''}{build_count})"
+            f"**@{player.get_name()}**: ({center_count_label}{len(player.centers)})"
+            + f"({entered_count_label}{order_count}/"
+            + f"{'`Builds available=`' if build_count >= 0 else '`Disbands required=`'}"
+            + f"{'+' if build_count >= 0 else ''}{build_count})"
             + (
                 f" ({open_core_count_label}{open_core_count} °)"
                 if tags.open_cores and build_count > 0
                 else ""
             )
         )
+    elif build_count == 0:
+        return None, None
     else:
-        if build_count == 0:
-            return None, None
-        title = (
-            f"**{player_name}** ({'+' if build_count >= 0 else '-'}{len(build_orders)})"
-        )
+        title = f"**@{player.get_name()}** ({'+' if build_count >= 0 else '-'}{len(build_orders)})"
 
-    body = ""
     if tags.blind:
         return title, ""
 
-    for unit in build_orders:
-        body += f"{unit}\n"
+    body = "".join([f"{unit}\n" for unit in build_orders])
     if player.waived_orders > 0 and visible_provinces is None:
         body += f"\nWaive {player.waived_orders}\n"
     return title, body
@@ -113,7 +92,6 @@ def _get_move_orders(
     board: Board,
     player: Player,
     player_restriction: Player | None,
-    ctx: Context,
     tags: ViewOrdersTags,
     is_retreats: bool,
     visible_provinces: set[Province] | None = None,
@@ -122,36 +100,25 @@ def _get_move_orders(
     If no move orders match the criteria, returns (None, None) to indicate the player should be hidden.
     Tag options are currently Missing, Submitted, as well as Force Disband options."""
 
-    assert ctx.guild is not None
     if not player_restriction and len(player.centers) + len(player.units) == 0:
         return None, None
 
     def in_moves(u: Unit) -> bool:
         return u == u.province.dislodged_unit if is_retreats else True
 
-    moving_units = [unit for unit in player.units if in_moves(unit)]
-    if visible_provinces is not None:
-        moving_units = [
-            unit for unit in moving_units if unit.province in visible_provinces
-        ]
+    moving_units = [unit for unit in player.units
+                    if in_moves(unit) and (not visible_provinces or unit.province in visible_provinces)]
 
     ordered = [unit for unit in moving_units if unit.order is not None]
     missing = [unit for unit in moving_units if unit.order is None]
+    ordered.sort(key=lambda u: u.province.name)
+    missing.sort(key=lambda u: u.province.name)
 
     # TODO: Check interaction between FoW and DP orders
     dp_orders = board.get_player_dp_orders(player)
-    match tags.subset:
-        case OrdersSubsetOption.MISSING:
-            if not missing:
-                return (None, None)
-        case OrdersSubsetOption.SUBMITTED:
-            if not ordered and not dp_orders:
-                return (None, None)
-
-    if (player_role := find_discord_role(player, ctx.guild.roles)) is not None:
-        player_name = player_role.mention
-    else:
-        player_name = player.get_name()
+    if ((tags.subset == OrdersSubsetOption.MISSING and not missing) or
+        (tags.subset == OrdersSubsetOption.SUBMITTED and not ordered and not dp_orders)):
+        return (None, None)
 
     forced_disband_count = sum(
         unit.retreat_options is None or len(unit.retreat_options) == 0
@@ -164,11 +131,11 @@ def _get_move_orders(
         if total_unit_count == len(ordered):
             return None, None
 
-    ordered_count_label = "`Orders entered=`" if tags.explain else ""
-    unit_count_label = "`Orders required=`" if tags.explain else ""
-    forced_disband_count_label = "`Forced disband count=`" if tags.explain else ""
-
-    title = f"**{player_name}** ({ordered_count_label}{len(ordered)}/{unit_count_label}{total_unit_count})"
+    title = f"**@{player.get_name()}** "
+    if tags.explain:
+        title += f"(`Orders entered=`{len(ordered)}/`Orders required=`{total_unit_count})"
+    else:
+        title += f"({len(ordered)}/{total_unit_count})"
     if board.data.get("dp", "False").lower() in ("true", "enabled"):
         title += f" ({board.get_dp_spent(player)}/{player.dp_max} DP)"
 
@@ -177,7 +144,7 @@ def _get_move_orders(
         and tags.forced == ForcedDisbandOption.MARK_FORCED
         and forced_disband_count > 0
     ):
-        title += rf" {forced_disband_count_label}({forced_disband_count} \*)"
+        title += rf" {'`Forced disband count=`' if tags.explain else ''}({forced_disband_count} \*)"
 
     body = ""
     if tags.blind:
@@ -185,7 +152,7 @@ def _get_move_orders(
 
     if missing and tags.subset != OrdersSubsetOption.SUBMITTED:
         body += "__Missing Orders:__\n"
-        for unit in sorted(missing, key=lambda _unit: _unit.province.name):
+        for unit in missing:
             unit_is_forced = is_retreats and not unit.retreat_options
             if unit_is_forced and tags.forced == ForcedDisbandOption.ONLY_FREE:
                 continue
@@ -195,51 +162,34 @@ def _get_move_orders(
             body += "\n"
     if (ordered or dp_orders) and tags.subset != OrdersSubsetOption.MISSING:
         body += "__Submitted Orders:__\n"
-        for unit in sorted(ordered, key=lambda _unit: _unit.province.name):
-            body += f"{unit} {unit.order}\n"
-        for unit, allocation in dp_orders.items():
-            body += f"DP {allocation.points}: {unit} {allocation.order}\n"
+        body += "".join([f"{unit} {unit.order}\n" for unit in ordered])
+        body += "".join([f"DP {allo.points}: {unit} {allo.order}\n" for unit, allo in dp_orders.items()])
     return title, body
 
 
 def get_orders(
     board: Board,
     player_restriction: Player | None,
-    ctx: Context,
     tags: ViewOrdersTags,
     fields: bool = False,
     fow_restriction: Player | None = None,
 ) -> str | List[Tuple[str, str]]:
     """Returns a text representation of players' orders with the specific criteria.
     If no orders match the criteria for a player, that player is hidden."""
-    if fields:
-        response = []
-    else:
-        response = ""
-
-    if player_restriction is None:
-        players = board.players
-    else:
-        players = {player_restriction}
-
-    if fow_restriction is not None:
-        visible_provinces = board.get_visible_provinces(fow_restriction)
-    else:
-        visible_provinces = None
+    response = [] if fields else ""
+    players = {player_restriction} if player_restriction else board.players
+    visible_provinces = board.get_visible_provinces(fow_restriction) if fow_restriction else None
 
     for player in sorted(players, key=lambda sort_player: sort_player.get_name()):
         if board.is_player_hidden(player):
             continue
         if board.turn.is_builds():
-            title, body = _get_build_orders(
-                board, player, player_restriction, ctx, tags, visible_provinces
-            )
+            title, body = _get_build_orders(board, player, player_restriction, tags, visible_provinces)
         else:
             title, body = _get_move_orders(
                 board,
                 player,
                 player_restriction,
-                ctx,
                 tags,
                 board.turn.is_retreats(),
                 visible_provinces,

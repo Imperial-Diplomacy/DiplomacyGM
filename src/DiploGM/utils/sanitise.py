@@ -25,7 +25,7 @@ coast_dict = {
 def sanitise_name(name: str) -> str:
     """Removes apostrophes and replaces hyphens with spaces."""
     name = re.sub(r"[‘’`´′‛.']", "", name)
-    name = re.sub(r"-", " ", name)
+    name = name.replace("-", " ")
     return name
 
 
@@ -73,22 +73,22 @@ def parse_season(arguments: list[str], default_turn: Turn) -> Turn:
     The result should be at latest default_turn, and that is used if year is not given."""
     year, season, retreat = None, None, False
     for s in arguments:
+        s = s.lower()
         if s.isnumeric():
             year = int(s)
 
-        if s.lower() in ["spring", "s", "sm", "sr"]:
+        if s in ["spring", "s", "sm", "sr"]:
             season = PhaseName.SPRING_MOVES
-        elif s.lower() in ["fall", "f", "fm", "fr"]:
+        elif s in ["fall", "f", "fm", "fr"]:
             season = PhaseName.FALL_MOVES
-        elif s.lower() in ["winter", "w", "wa"]:
+        elif s in ["winter", "w", "wa"]:
             season = PhaseName.WINTER_BUILDS
 
-        retreat = retreat or s.lower() in ["retreat", "retreats", "r", "sr", "fr"]
+        retreat = retreat or s in ["retreat", "retreats", "r", "sr", "fr"]
 
-    if year is None:
-        if season is None:
-            return default_turn
-        year = default_turn.year
+    if year is None and season is None:
+        return default_turn
+    year = year or default_turn.year
     season = season or PhaseName.SPRING_MOVES
 
     if retreat and season != PhaseName.WINTER_BUILDS:
@@ -96,22 +96,16 @@ def parse_season(arguments: list[str], default_turn: Turn) -> Turn:
 
     new_turn = Turn(year, season)
     new_turn.year = min(new_turn.year, default_turn.year)
-    if (
-        new_turn.year == default_turn.year
-        and new_turn.phase.value > default_turn.phase.value
-    ):
+    if new_turn.year == default_turn.year and new_turn.phase.value > default_turn.phase.value:
         return Turn(new_turn.year - 1, season)
     return new_turn
 
 
 def get_value_from_timestamp(timestamp: str) -> int | None:
     """Gets the value from a timestamp string."""
-    if len(timestamp) == 10 and timestamp.isnumeric():
-        return int(timestamp)
-
-    match = re.match(r"<t:(\d{10}):\w>", timestamp)
+    match = re.search(r"\d{10}", timestamp)
     if match:
-        return int(match.group(1))
+        return int(match.group(0))
 
     return None
 
@@ -179,7 +173,7 @@ def remove_prefix(ctx: commands.Context) -> str:
 def get_map_options(board, args: list[str], default_args: str | None) -> list[str]:
     """Gets the map options from the arguments, defaulting to user preferences or Standard."""
     ADDITIONAL_MAP_OPTIONS = {"custom", "random", "invert", "oil", "clean", "pacific"}
-    map_options: set[str] = set(board.data["svg config"].get("map_options", ["standard"]))
+    map_options: set[str] = set(board.data["svg config"].get("color_options", ["standard"]))
     map_options = map_options | ADDITIONAL_MAP_OPTIONS
     matched_options = map_options & set(args)
     if len(matched_options) == 0:

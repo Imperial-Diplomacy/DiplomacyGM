@@ -39,8 +39,8 @@ class AdminCog(commands.Cog):
         bot: commands.Bot = ctx.bot
         guilds_with_games = manager.list_servers()
         content = remove_prefix(ctx)
-        content = re.sub(r"<@&[0-9]{16,20}>", r"{}", content)
-        roles = list(map(lambda role: role.name, ctx.message.role_mentions))
+        content = re.sub(r"<@&\d{16,20}>", r"{}", content)
+        roles = [role.name for role in ctx.message.role_mentions]
         message = ""
         for server in bot.guilds:
             if server is None:
@@ -192,7 +192,7 @@ class AdminCog(commands.Cog):
         # extract roles to be allocated based off of mentions
         # .bulk_allocate_role <@B1.4 Player> <@B1.4 GM Team> ...
         roles = ctx.message.role_mentions
-        role_names = list(map(lambda r: r.name, roles))
+        role_names = [r.name for r in roles]
 
         for role in roles.copy():
             if config.is_gm_role(role) or config.is_mod_role(role):
@@ -275,6 +275,7 @@ class AdminCog(commands.Cog):
     @perms.superuser_only("Uploads map to archive")
     async def archive_upload(self, ctx: commands.Context) -> None:
         """Uploads a map from a server to the map archive."""
+        assert isinstance(ctx.channel, TextChannel)
         if not MAP_ARCHIVE_SECRET_ACCESS_KEY:
             await send_message_and_file(
                 channel=ctx.channel,
@@ -295,12 +296,13 @@ class AdminCog(commands.Cog):
             draw_moves=draw_moves,
             turn=season,
         )
-        await upload_map_to_archive(ctx, server_id, board, file, season, draw_moves)
+        await upload_map_to_archive(ctx.channel, server_id, board, file, season, draw_moves)
 
     @commands.command(hidden=True)
     @perms.superuser_only("Uploads all maps to archive")
     async def archive_upload_all(self, ctx: commands.Context) -> None:
         """Uploads all maps from a server to the map archive."""
+        assert isinstance(ctx.channel, TextChannel)
         arguments = remove_prefix(ctx).lower().split()
         server_id = int(arguments[0])
         await manager.ensure_board_loaded(server_id)
@@ -312,7 +314,7 @@ class AdminCog(commands.Cog):
                 draw_moves=False,
                 turn=current_turn,
             )
-            await upload_map_to_archive(ctx, server_id, board, file, current_turn, False)
+            await upload_map_to_archive(ctx.channel, server_id, board, file, current_turn, False)
 
         while True:
             await sleep(0)
@@ -325,7 +327,7 @@ class AdminCog(commands.Cog):
                 )
             except NoGameError:
                 break
-            await upload_map_to_archive(ctx, server_id, board, file, current_turn, True)
+            await upload_map_to_archive(ctx.channel, server_id, board, file, current_turn, True)
 
     @commands.command(brief="Execute Arbitrary Python")
     @perms.superuser_only("Execute arbitrary python code")
