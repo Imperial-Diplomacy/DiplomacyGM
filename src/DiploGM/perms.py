@@ -73,9 +73,12 @@ def get_all_order_channels(board: Board, guild: discord.Guild) -> dict[Player, d
     for channel in guild.text_channels:
         if not is_player_category(channel.category) or not channel.name.endswith(suffix):
             continue
-        channel_player = board.get_player(channel.name.removesuffix(suffix))
-        if channel_player and channel_player in channel_dict:
-            channel_dict[channel_player] = channel
+        try:
+            channel_player = board.get_player(channel.name.removesuffix(suffix))
+            if channel_player and channel_player in channel_dict:
+                channel_dict[channel_player] = channel
+        except ValueError:
+            continue
     return channel_dict
 
 def is_player_channel(player_role: Player, channel: Messageable) -> bool:

@@ -351,6 +351,7 @@ def _handle_individual_order(
     current_order: str, parser: Lark, player_restriction: Player | None, board: Board
 ) -> tuple[str, Unit | None, str | None]:
     logger.debug(current_order)
+    current_order = current_order.replace("->", "-")
     current_order = current_order.replace(" -", " - ")
     current_order = current_order.replace("- ", " - ")
     cmd = parser.parse(current_order.strip().lower() + " ")

@@ -249,22 +249,20 @@ def _validate_support_order(
             OrderValidity.INVALID,
             f"Cannot support to {destination} from {province} due to difficult adjacency",
         )
-    is_support_hold = order.source == destination
-    source_to_destination_valid = is_support_hold or is_valid_result(
-        order_is_valid(order.source, Move(destination=destination), False)
-    )
 
-    if not source_to_destination_valid:
-        return OrderValidity.INVALID, "Supported unit can't reach destination"
-
-    # if move is invalid then it doesn't go through
-    if is_support_hold:
+    if order.source == destination:
         if source_unit.order is not None and not source_unit.order.is_support_holdable:
             return (
                 OrderValidity.MISMATCHED_ORDER,
                 f"Supported unit {order.source} cannot be supported",
             )
         return OrderValidity.VALID, None
+
+    source_to_destination_valid, _ = order_is_valid(order.source, Move(destination=destination), False)
+
+    # if move is invalid then it doesn't go through
+    if not is_valid_result(source_to_destination_valid):
+        return source_to_destination_valid, "Supported unit can't reach destination"
 
     mismatched_reason = ""
     if not isinstance(source_unit.order, Move):
