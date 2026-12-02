@@ -1,3 +1,14 @@
+1.15.1
+=====
+Contributors:
+- Golden Kumquat
+
+# Bugfixes
+- Doing `.ping_players` will no longer ping people who have retreats ordered
+- Using "->" works again for moves
+- Creating a game will no longer give an error if there's an orders channel for a nonexistant power
+- Supporting a move that requires a convoy is now considered potentially valid, even if the army itself isn't making the move
+
 1.15.0
 =====
 Contributors:

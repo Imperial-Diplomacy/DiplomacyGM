@@ -154,7 +154,7 @@ def _ping_player_moves(board: Board, player: Player, user_str: str) -> str:
     missing = [
         unit for unit in player.units
         if unit.order is None
-        and board.turn.is_moves() or (unit == unit.province.dislodged_unit and unit.retreat_options)
+        and (board.turn.is_moves() or (unit == unit.province.dislodged_unit and unit.retreat_options))
     ]
     missing_dp = 0
     if board.data.get("dp", "False").lower() in ("true", "enabled"):
