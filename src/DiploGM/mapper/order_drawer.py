@@ -125,7 +125,7 @@ class OrderDrawer:
         )
         element.append(drawn_order)
 
-    def _draw_core(self, _, __, coordinate: complex, has_failed: bool) -> None:
+    def _draw_core(self, _, order: Core, coordinate: complex, has_failed: bool) -> None:
         element = self.moves_svg.getroot()
         assert element is not None
         drawn_order = MapperUtils.create_element(
@@ -142,6 +142,21 @@ class OrderDrawer:
             },
         )
         element.append(drawn_order)
+        if order.supercore:
+            drawn_order = MapperUtils.create_element(
+                "rect",
+                {
+                    "x": coordinate.real - self.board_svg_data["unit_radius"] * 1.25,
+                    "y": coordinate.imag - self.board_svg_data["unit_radius"] * 1.25,
+                    "width": self.board_svg_data["unit_radius"] * 2.5,
+                    "height": self.board_svg_data["unit_radius"] * 2.5,
+                    "fill": "none",
+                    "stroke": "red" if has_failed else "black",
+                    "stroke-width": self.board_svg_data["order_stroke_width"],
+                    "transform": f"rotate(45 {coordinate.real} {coordinate.imag})",
+                },
+            )
+            element.append(drawn_order)
 
     def _draw_transform(self, _, __, coordinate: complex, has_failed: bool) -> None:
         element = self.moves_svg.getroot()

@@ -100,6 +100,12 @@ class TreeToOrder(Transformer):
             raise ValueError("Coring is disabled in this gamemode")
         return unit, order.Core()
 
+    def supercore_order(self, unit: Unit, _) -> tuple[Unit, order.Core]:
+        """Supercore order, of the form [Unit] Supercore."""
+        if self.build_options != "cores" or self.board.data.get("core_options", {}).get("supercores", "false") != "true":
+            raise ValueError("Supercoring is disabled in this gamemode")
+        return unit, order.Core(destination=unit.province)
+
     def transform_order(
         self, unit: Unit, _, coast: str | None = None
     ) -> tuple[Unit, order.Transform]:

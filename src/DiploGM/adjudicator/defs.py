@@ -74,6 +74,7 @@ class AdjudicableOrder:
             self.type = OrderType.HOLD
         elif isinstance(unit.order, Core):
             self.type = OrderType.CORE
+            self.supercore = unit.order.supercore
         elif isinstance(unit.order, Transform):
             self.type = OrderType.TRANSFORM
             self.destination_coast = unit.order.destination_coast

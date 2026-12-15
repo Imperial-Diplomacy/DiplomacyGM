@@ -59,14 +59,14 @@ def _get_build_orders(
 
     center_count_label = "`SCs=`" if tags.explain else ""
     entered_count_label = "`Orders entered=`" if tags.explain else ""
-
+    adjustment_count_label = "`Builds available=`'" if build_count >= 0 else "'`Disbands required=`"
     open_core_count_label = "`Open cores=`" if tags.explain else ""
 
     if visible_provinces is None:
         title = (
             f"**@{player.get_name()}**: ({center_count_label}{len(player.centers)})"
             + f"({entered_count_label}{order_count}/"
-            + f"{'`Builds available=`' if build_count >= 0 else '`Disbands required=`'}"
+            + adjustment_count_label if tags.explain else ""
             + f"{'+' if build_count >= 0 else ''}{build_count})"
             + (
                 f" ({open_core_count_label}{open_core_count} °)"

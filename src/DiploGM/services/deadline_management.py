@@ -198,6 +198,7 @@ async def ping_players(request: CommandRequest, timestamp: str | None = None, me
         if (role := find_discord_role(player, request.guild.roles)) is None:
             await send_message_and_file(channel=request.channel, message=f"No Role for {player.get_name()}")
             continue
+        await send_message_and_file(channel=request.channel, message=role.mention)
 
         if not board.is_chaos():
             # Find users which have a player role to not ping spectators
