@@ -5,6 +5,7 @@ order: (move_order
       | support_order
       | convoy_order
       | core_order
+      | supercore_order
       | transform_order
       | dp_order) _WS
 
@@ -32,6 +33,8 @@ convoy_order: unit _WS CONVOY _WS l_move_order
 
 core_order: unit _WS CORE
 
+supercore_order: unit _WS SUPERCORE
+
 transform_order: unit _WS TRANSFORM (_WS COAST)?
 
 dp_order: DP _WS NUMBER _WS (move_order
@@ -44,7 +47,7 @@ retreat_order: retreat_unit _WS RETREAT _WS province
 
 disband_order: ( retreat_unit _WS DISBAND ) | ( DISBAND _WS retreat_unit )
 
-non_retreat_order: (support_order | convoy_order | core_order | transform_order | build_unit | waive_order )
+non_retreat_order: (support_order | convoy_order | core_order | supercore_order | transform_order | build_unit | waive_order )
 
 disband_unit: ( unit _WS DISBAND ) | ( DISBAND _WS unit )
 
@@ -54,11 +57,9 @@ transform_unit: (unit _WS TRANSFORM (_WS COAST)?) | (TRANSFORM _WS unit (_WS COA
 
 waive_order: ( WAIVE _WS NUMBER )
 
-non_build_order: (move_order | hold_order | support_order | convoy_order | core_order)
+non_build_order: (move_order | hold_order | support_order | convoy_order | core_order | supercore_order)
 
 SUPPORT_HOLD.3 : /(support|supports|s)[ \-_]?(hold|holds|h|stand|stands)/i
-
-DEFECT.2 : "defect"
 
 HOLD.2 : "h"
        | "hold"
@@ -89,6 +90,11 @@ CONVOY.2 : "c"
 
 CORE.2 : "core"
        | "cores"
+
+SUPERCORE.2 : "supercore"
+            | "supercores"
+            | "score"
+            | "scores"
 
 TRANSFORM.2 : "transform"
             | "transforms"

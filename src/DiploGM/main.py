@@ -14,6 +14,7 @@ from DiploGM.config import (
     output_config_logs,
 )
 from DiploGM.utils.logging import setup_logging
+from DiploGM.web_api import WebAPI
 
 match LOGGING_LEVEL:
     case "CRITICAL":
@@ -45,13 +46,18 @@ async def main():
     intents.message_content = True
     intents.members = True
     bot = DiploGM(command_prefix=COMMAND_PREFIX, intents=intents)
+    web_api = WebAPI.from_environment(bot)
 
     async with bot:
         try:
+            if web_api is not None:
+                await web_api.start()
             await bot.start(token)
         except (asyncio.CancelledError, KeyboardInterrupt):
             logger.warning("Interrupt detected, attempting close...")
         finally:
+            if web_api is not None:
+                await web_api.close()
             if not bot.is_closed():
                 await bot.close()
 

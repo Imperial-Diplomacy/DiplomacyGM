@@ -245,6 +245,11 @@ _CORE_OPTIONS_PARAMS = {
         "default": "false",
         "description": "Core fails if an enemy unit successfully moves into an adjacent SC/province",
     },
+    "supercores": {
+        "options": ("true", "false"),
+        "default": "false",
+        "description": "Enables supercores, which is a one-time ability to core an SC in one turn",
+    },
 }
 
 

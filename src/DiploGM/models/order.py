@@ -82,10 +82,10 @@ class Core(UnitOrder):
             source=source, destination=destination, destination_coast=destination_coast
         )
         self.is_support_holdable = False
+        self.supercore = destination is not None  # Kinda hacky, but should work for now
 
     def __str__(self):
-        return "Cores"
-
+        return "Cores" if not self.supercore else "Supercores"
 
 class Transform(UnitOrder):
     """Unit transforms from Army to Fleet or vice versa. This is the Order used in movement phases."""

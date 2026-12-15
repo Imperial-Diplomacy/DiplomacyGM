@@ -169,6 +169,12 @@ class MovesAdjudicator(Adjudicator):
     def _update_order(self, order: AdjudicableOrder):
         if order.type == OrderType.CORE and order.resolution == Resolution.SUCCEEDS:
             order.source_province.core_data.corer = order.country
+            if (
+                order.supercore and order.country is not None
+                and self._board.data["players"][order.country.name].get("supercore", "false") != "true"
+            ):
+                order.source_province.core_data.half_core = order.country
+                self._board.set_data(["players", order.country.name, "supercore"], "true")
         if (
             order.type == OrderType.TRANSFORM
             and order.resolution == Resolution.SUCCEEDS
@@ -231,11 +237,7 @@ class MovesAdjudicator(Adjudicator):
             if not province.core_data.corer:
                 province.core_data.half_core = None
                 continue
-
-            if (
-                turns_to_core == "1"
-                or province.core_data.half_core == province.core_data.corer
-            ):
+            if turns_to_core == "1" or province.core_data.half_core == province.core_data.corer:
                 province.core_data.core = province.core_data.corer
                 province.core_data.half_core = None
             else:
